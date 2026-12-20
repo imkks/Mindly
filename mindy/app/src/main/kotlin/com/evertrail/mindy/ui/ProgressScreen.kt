@@ -38,10 +38,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.evertrail.mindy.core.data.SessionEntity
+import com.evertrail.mindy.core.designsystem.BiomarkerBulletBar
 import com.evertrail.mindy.core.designsystem.DualModeRadarChart
 import com.evertrail.mindy.core.designsystem.LocalMindyPalette
 import com.evertrail.mindy.core.designsystem.MindyBodyFont
@@ -72,6 +74,7 @@ fun ProgressScreen(
     var radarMode by remember { mutableIntStateOf(0) } // 0 = Domains, 1 = Biomarkers
     var trendRange by remember { mutableIntStateOf(0) } // 0 = 7 runs, 1 = 30 days
     var trendMetric by remember { mutableIntStateOf(0) } // 0 = Reaction time, 1 = Accuracy
+    var scrubbedIndex by remember(trendRange, trendMetric) { mutableStateOf<Int?>(null) }
 
     val radarAxes = remember(radarMode, profile, biomarkers, palette) {
         if (radarMode == 0) {
@@ -244,8 +247,8 @@ fun ProgressScreen(
 
                     DualModeRadarChart(
                         axes = radarAxes,
-                        fillColor = palette.accent,
-                        secondaryColor = palette.accent,
+                        fillColor = if (radarMode == 0) palette.speedCyan else palette.accent,
+                        secondaryColor = if (radarMode == 0) palette.speedCyan else palette.accent,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(240.dp),
@@ -254,15 +257,91 @@ fun ProgressScreen(
                     HorizontalDivider(thickness = 1.dp, color = palette.hairline)
 
                     Column(modifier = Modifier.fillMaxWidth()) {
-                        val rows = listOf(
-                            Triple("Stability (IIV)", biomarkers.focusStabilityScore?.let { "$it/100" } ?: "—", palette.focusSky),
-                            Triple("Switch agility", biomarkers.switchAgilityMs?.let { "$it ms" } ?: "—", palette.flexEmerald),
-                            Triple("Brake (SSRT)", biomarkers.impulseBrakeMs?.let { "$it ms" } ?: "—", palette.signalCoral),
-                            Triple("Working span", biomarkers.workingSpanLevel?.let { "T${it.roundToInt()}" } ?: "—", palette.memoryViolet),
-                            Triple("Bias resistance", biomarkers.biasResistanceScore?.let { "$it%" } ?: "—", palette.speedCyan),
+                        data class BiomarkerRowSpec(
+                            val label: String,
+                            val value: String,
+                            val status: String,
+                            val isOptimal: Boolean,
+                            val fraction: Float?,
+                            val optimalRange: ClosedFloatingPointRange<Float>,
+                            val dotColor: Color,
                         )
-                        rows.forEachIndexed { idx, (label, value, dot) ->
-                            BiomarkerRow(label = label, value = value, dotColor = dot)
+                        val rows = listOf(
+                            BiomarkerRowSpec(
+                                label = "Stability (IIV)",
+                                value = biomarkers.focusStabilityScore?.let { "$it/100" } ?: "—",
+                                status = when (val s = biomarkers.focusStabilityScore) {
+                                    null -> "Pending"
+                                    in 75..100 -> "Sharp"
+                                    in 55..74 -> "Steady"
+                                    else -> "Building"
+                                },
+                                isOptimal = (biomarkers.focusStabilityScore ?: 0) >= 75,
+                                fraction = biomarkers.focusStabilityScore?.let { (it / 100f).coerceIn(0f, 1f) },
+                                optimalRange = 0.70f..1.0f,
+                                dotColor = palette.focusSky,
+                            ),
+                            BiomarkerRowSpec(
+                                label = "Switch agility",
+                                value = biomarkers.switchAgilityMs?.let { "$it ms" } ?: "—",
+                                status = when (val ms = biomarkers.switchAgilityMs) {
+                                    null -> "Pending"
+                                    else -> if (ms <= 140) "Sharp" else if (ms <= 220) "Steady" else "Building"
+                                },
+                                isOptimal = (biomarkers.switchAgilityMs ?: Int.MAX_VALUE) <= 140,
+                                fraction = biomarkers.switchAgilityMs?.let { ((350f - it) / 300f).coerceIn(0f, 1f) },
+                                optimalRange = 0.60f..1.0f,
+                                dotColor = palette.flexEmerald,
+                            ),
+                            BiomarkerRowSpec(
+                                label = "Brake (SSRT)",
+                                value = biomarkers.impulseBrakeMs?.let { "$it ms" } ?: "—",
+                                status = when (val ms = biomarkers.impulseBrakeMs) {
+                                    null -> "Pending"
+                                    else -> if (ms <= 240) "Sharp" else if (ms <= 310) "Steady" else "Building"
+                                },
+                                isOptimal = (biomarkers.impulseBrakeMs ?: Int.MAX_VALUE) <= 240,
+                                fraction = biomarkers.impulseBrakeMs?.let { ((450f - it) / 320f).coerceIn(0f, 1f) },
+                                optimalRange = 0.60f..1.0f,
+                                dotColor = palette.signalCoral,
+                            ),
+                            BiomarkerRowSpec(
+                                label = "Working span",
+                                value = biomarkers.workingSpanLevel?.let { "T${it.roundToInt()}" } ?: "—",
+                                status = when (val lvl = biomarkers.workingSpanLevel) {
+                                    null -> "Pending"
+                                    else -> if (lvl >= 4f) "Sharp" else if (lvl >= 2f) "Steady" else "Building"
+                                },
+                                isOptimal = (biomarkers.workingSpanLevel ?: 0f) >= 4f,
+                                fraction = biomarkers.workingSpanLevel?.let { (it / 8f).coerceIn(0f, 1f) },
+                                optimalRange = 0.50f..1.0f,
+                                dotColor = palette.memoryViolet,
+                            ),
+                            BiomarkerRowSpec(
+                                label = "Bias resistance",
+                                value = biomarkers.biasResistanceScore?.let { "$it%" } ?: "—",
+                                status = when (val s = biomarkers.biasResistanceScore) {
+                                    null -> "Pending"
+                                    in 75..100 -> "Sharp"
+                                    in 55..74 -> "Steady"
+                                    else -> "Building"
+                                },
+                                isOptimal = (biomarkers.biasResistanceScore ?: 0) >= 75,
+                                fraction = biomarkers.biasResistanceScore?.let { (it / 100f).coerceIn(0f, 1f) },
+                                optimalRange = 0.70f..1.0f,
+                                dotColor = palette.speedCyan,
+                            ),
+                        )
+                        rows.forEachIndexed { idx, spec ->
+                            BiomarkerRow(
+                                label = spec.label,
+                                value = spec.value,
+                                status = spec.status,
+                                isOptimal = spec.isOptimal,
+                                fraction = spec.fraction,
+                                optimalRange = spec.optimalRange,
+                                dotColor = spec.dotColor,
+                            )
                             if (idx < rows.lastIndex) {
                                 HorizontalDivider(thickness = 1.dp, color = palette.hairline)
                             }
@@ -319,11 +398,6 @@ fun ProgressScreen(
                         order.forEachIndexed { idx, cat ->
                             val m = profile.domainFor(cat)
                             val accent = cat.accentColor(palette)
-                            val status = when {
-                                m.isCalibrated -> "${m.score0To100}/100 · T${m.currentTier}"
-                                m.sessionsCount > 0 -> "${m.score0To100}/100 · ${m.calibrationProgress}/5"
-                                else -> "0/5"
-                            }
                             val frac = ((m.score0To100 ?: 0) / 100f).coerceIn(0f, 1f)
                             Column(
                                 modifier = Modifier
@@ -357,19 +431,51 @@ fun ProgressScreen(
                                             ),
                                         )
                                     }
-                                    Text(
-                                        text = status,
-                                        style = TextStyle(
-                                            fontFamily = MindyMonoFont,
-                                            fontWeight = FontWeight.Normal,
-                                            fontSize = 12.sp,
-                                            lineHeight = 16.sp,
-                                            fontFeatureSettings = "tnum",
-                                            color = palette.textSecondary,
-                                        ),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        if (m.score0To100 != null) {
+                                            Text(
+                                                text = "${m.score0To100}",
+                                                style = TextStyle(
+                                                    fontFamily = MindyMonoFont,
+                                                    fontWeight = FontWeight.Medium,
+                                                    fontSize = 12.sp,
+                                                    lineHeight = 16.sp,
+                                                    fontFeatureSettings = "tnum",
+                                                    color = if (m.isCalibrated) accent else palette.textPrimary,
+                                                ),
+                                                maxLines = 1,
+                                            )
+                                            Text(
+                                                text = if (m.isCalibrated) "/100 · T${m.currentTier}" else "/100 · ${m.calibrationProgress}/5",
+                                                style = TextStyle(
+                                                    fontFamily = MindyMonoFont,
+                                                    fontWeight = FontWeight.Normal,
+                                                    fontSize = 12.sp,
+                                                    lineHeight = 16.sp,
+                                                    fontFeatureSettings = "tnum",
+                                                    color = palette.textSecondary,
+                                                ),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        } else {
+                                            Text(
+                                                text = "0/5",
+                                                style = TextStyle(
+                                                    fontFamily = MindyMonoFont,
+                                                    fontWeight = FontWeight.Normal,
+                                                    fontSize = 12.sp,
+                                                    lineHeight = 16.sp,
+                                                    fontFeatureSettings = "tnum",
+                                                    color = palette.textMuted,
+                                                ),
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
                                 }
 
                                 // Bar with subtle 80% ZPD benchmark tick
@@ -392,7 +498,7 @@ fun ProgressScreen(
                                                     .fillMaxWidth(frac)
                                                     .fillMaxHeight()
                                                     .clip(RoundedCornerShape(2.dp))
-                                                    .background(if (m.isCalibrated) accent else palette.textMuted),
+                                                    .background(if (m.isCalibrated) accent else accent.copy(alpha = 0.55f)),
                                             )
                                         }
                                     }
@@ -462,23 +568,74 @@ fun ProgressScreen(
                             onSelect = { trendMetric = it },
                         )
 
-                        val metaText = if (trendMetric == 0) {
+                        val activePoints = if (trendMetric == 0) rtPoints else accPoints
+                        val scrubbedPoint = scrubbedIndex?.let { activePoints.getOrNull(it) }
+                        val deltaPair = remember(trendMetric, activePoints) {
+                            if (activePoints.size < 2) {
+                                null
+                            } else {
+                                val delta = (activePoints.last().value - activePoints.first().value).roundToInt()
+                                val prefix = if (delta > 0) "+" else ""
+                                if (trendMetric == 0) {
+                                    "$prefix$delta ms vs ${activePoints.first().label}" to delta
+                                } else {
+                                    "$prefix$delta% vs ${activePoints.first().label}" to delta
+                                }
+                            }
+                        }
+                        val metaText = if (scrubbedPoint != null) {
+                            val formatted = if (trendMetric == 0) "${scrubbedPoint.value.roundToInt()} ms" else "${scrubbedPoint.value.roundToInt()}%"
+                            "${scrubbedPoint.label} · $formatted"
+                        } else if (trendMetric == 0) {
                             val calib = if (baselineLatencyMs > 0L) "Calibrated (-${baselineLatencyMs} ms)" else "Uncalibrated"
                             "Lower is faster · $calib"
                         } else {
                             "Adaptive staircase · Target 78–82% ZPD"
                         }
-                        Text(
-                            text = metaText,
-                            style = TextStyle(
-                                fontFamily = MindyMonoFont,
-                                fontWeight = FontWeight.Normal,
-                                fontSize = 12.sp,
-                                lineHeight = 16.sp,
-                                fontFeatureSettings = "tnum",
-                                color = palette.textMuted,
-                            ),
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = metaText,
+                                style = TextStyle(
+                                    fontFamily = MindyMonoFont,
+                                    fontWeight = if (scrubbedPoint != null) FontWeight.Medium else FontWeight.Normal,
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp,
+                                    fontFeatureSettings = "tnum",
+                                    color = if (scrubbedPoint != null) palette.textPrimary else palette.textMuted,
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (deltaPair != null) {
+                                val (deltaLabel, deltaVal) = deltaPair
+                                val deltaColor = if (trendMetric == 0) {
+                                    when {
+                                        deltaVal <= -5 -> palette.positive
+                                        deltaVal >= 15 -> palette.accent
+                                        else -> palette.textSecondary
+                                    }
+                                } else {
+                                    if (deltaVal >= 3) palette.positive else palette.textSecondary
+                                }
+                                Text(
+                                    text = deltaLabel,
+                                    style = TextStyle(
+                                        fontFamily = MindyMonoFont,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 11.sp,
+                                        lineHeight = 14.sp,
+                                        fontFeatureSettings = "tnum",
+                                        color = deltaColor,
+                                    ),
+                                    maxLines = 1,
+                                )
+                            }
+                        }
 
                         if (trendMetric == 0) {
                             SmoothAreaTrendChart(
@@ -486,17 +643,32 @@ fun ProgressScreen(
                                 lineColor = palette.accent,
                                 yRange = rtRange,
                                 yFormatter = { "${it.roundToInt()} ms" },
+                                onSelectedIndexChange = { scrubbedIndex = it },
                                 modifier = Modifier.height(220.dp),
                             )
                         } else {
                             SmoothAreaTrendChart(
                                 points = accPoints.map { TrendPointUi(it.label, it.value) },
-                                lineColor = palette.accent,
+                                lineColor = palette.speedCyan,
                                 yRange = 25f..100f,
                                 yFormatter = { "${it.roundToInt()}%" },
                                 targetBand = 78f..82f,
                                 targetBandLabel = "78–82% ZPD",
+                                targetBandColor = palette.positive,
+                                onSelectedIndexChange = { scrubbedIndex = it },
                                 modifier = Modifier.height(220.dp),
+                            )
+                        }
+                        if (activePoints.size >= 2 && scrubbedPoint == null) {
+                            Text(
+                                text = "Drag chart to inspect",
+                                style = TextStyle(
+                                    fontFamily = MindyMonoFont,
+                                    fontWeight = FontWeight.Normal,
+                                    fontSize = 11.sp,
+                                    lineHeight = 14.sp,
+                                    color = palette.textMuted,
+                                ),
                             )
                         }
                     }
@@ -635,19 +807,24 @@ fun ProgressScreen(
 private fun BiomarkerRow(
     label: String,
     value: String,
+    status: String,
+    isOptimal: Boolean,
+    fraction: Float?,
+    optimalRange: ClosedFloatingPointRange<Float>,
     dotColor: Color,
 ) {
     val palette = LocalMindyPalette.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(36.dp),
+            .height(48.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.weight(1f),
         ) {
             Box(
                 modifier = Modifier
@@ -655,17 +832,37 @@ private fun BiomarkerRow(
                     .clip(CircleShape)
                     .background(dotColor),
             )
-            Text(
-                text = label,
-                style = TextStyle(
-                    fontFamily = MindyBodyFont,
-                    fontWeight = FontWeight.Normal,
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp,
-                    color = palette.textSecondary,
-                ),
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(
+                    text = label,
+                    style = TextStyle(
+                        fontFamily = MindyBodyFont,
+                        fontWeight = FontWeight.Normal,
+                        fontSize = 13.sp,
+                        lineHeight = 16.sp,
+                        color = palette.textSecondary,
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = status,
+                    style = TextStyle(
+                        fontFamily = MindyMonoFont,
+                        fontWeight = FontWeight.Normal,
+                        fontSize = 11.sp,
+                        lineHeight = 13.sp,
+                        color = if (isOptimal) palette.positive else palette.textMuted,
+                    ),
+                    maxLines = 1,
+                )
+            }
         }
+        BiomarkerBulletBar(
+            fraction = fraction,
+            optimalRange = optimalRange,
+            accentColor = dotColor,
+        )
         Text(
             text = value,
             style = TextStyle(
@@ -676,6 +873,9 @@ private fun BiomarkerRow(
                 fontFeatureSettings = "tnum",
                 color = palette.textPrimary,
             ),
+            textAlign = TextAlign.End,
+            maxLines = 1,
+            modifier = Modifier.width(58.dp),
         )
     }
 }

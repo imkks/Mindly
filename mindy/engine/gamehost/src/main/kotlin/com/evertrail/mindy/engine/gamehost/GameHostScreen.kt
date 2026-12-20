@@ -65,7 +65,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.evertrail.mindy.core.designsystem.CategoryBadge
 import com.evertrail.mindy.core.designsystem.CircularGlassIconButton
-import com.evertrail.mindy.core.designsystem.GameIconCatalog
 import com.evertrail.mindy.core.designsystem.GlowPill
 import com.evertrail.mindy.core.designsystem.LocalMindyPalette
 import com.evertrail.mindy.core.designsystem.MindyBodyFont
@@ -74,11 +73,14 @@ import com.evertrail.mindy.core.designsystem.MindyGlassButton
 import com.evertrail.mindy.core.designsystem.MindyMonoFont
 import com.evertrail.mindy.core.designsystem.MindyMotion
 import com.evertrail.mindy.core.designsystem.MindyPrimaryButton
+import com.evertrail.mindy.core.designsystem.SessionStaircaseTraceChart
 import com.evertrail.mindy.core.designsystem.VerticalStatDivider
+import com.evertrail.mindy.core.designsystem.ZpdEquilibriumGauge
 import com.evertrail.mindy.core.designsystem.accentColor
 import com.evertrail.mindy.core.neuro.AdaptiveStaircase
 import com.evertrail.mindy.core.neuro.GameCatalog
 import com.evertrail.mindy.core.neuro.StrategyCardCatalog
+import com.evertrail.mindy.core.neuro.TelemetryCalculator
 import com.evertrail.mindy.core.sensory.SensoryBridge
 import kotlinx.coroutines.delay
 import kotlin.math.PI
@@ -127,6 +129,27 @@ fun GameHostScreen(
 
     val hudState by controller.hudState.collectAsState()
     val summary by controller.summary.collectAsState()
+    var lastObservedTier by remember(plugin.id, runKey) { mutableIntStateOf(currentStartTier) }
+    var tierDelta by remember(plugin.id, runKey) { mutableIntStateOf(0) }
+
+    LaunchedEffect(hudState.currentTier, phase) {
+        if (phase == HostPhase.PLAYING && hudState.currentTier != lastObservedTier) {
+            tierDelta = hudState.currentTier - lastObservedTier
+            lastObservedTier = hudState.currentTier
+        } else if (phase != HostPhase.PLAYING) {
+            if (phase == HostPhase.BRIEFING) {
+                lastObservedTier = hudState.currentTier
+            }
+            tierDelta = 0
+        }
+    }
+
+    LaunchedEffect(tierDelta) {
+        if (tierDelta != 0) {
+            delay(1400L)
+            tierDelta = 0
+        }
+    }
 
     DisposableEffect(controller) {
         onDispose { controller.stop() }
@@ -140,6 +163,8 @@ fun GameHostScreen(
                 delay(520L)
                 countdown--
             }
+            sensory.haptics.rhythmPulse()
+            delay(340L)
             phase = HostPhase.PLAYING
             controller.start()
         }
@@ -193,6 +218,7 @@ fun GameHostScreen(
                     HostPhase.COUNTDOWN -> {
                         CountdownView(
                             plugin = plugin,
+                            domainAccent = domainAccent,
                             countdown = countdown,
                         )
                     }
@@ -262,6 +288,23 @@ fun GameHostScreen(
                                             ),
                                             maxLines = 1,
                                         )
+                                        AnimatedVisibility(
+                                            visible = tierDelta != 0,
+                                            enter = fadeIn(tween(MindyMotion.DurationFast, easing = MindyMotion.Easing)),
+                                            exit = fadeOut(tween(MindyMotion.DurationFast, easing = MindyMotion.Easing)),
+                                        ) {
+                                            Text(
+                                                text = if (tierDelta > 0) " ↑" else " ↓",
+                                                style = TextStyle(
+                                                    fontFamily = MindyMonoFont,
+                                                    fontWeight = FontWeight.Medium,
+                                                    fontSize = 12.sp,
+                                                    lineHeight = 16.sp,
+                                                    color = if (tierDelta > 0) palette.positive else palette.accent,
+                                                ),
+                                                maxLines = 1,
+                                            )
+                                        }
                                     }
 
                                     Column(horizontalAlignment = Alignment.End) {
@@ -281,11 +324,11 @@ fun GameHostScreen(
                                             text = "${hudState.accuracyPercent}%",
                                             style = TextStyle(
                                                 fontFamily = MindyMonoFont,
-                                                fontWeight = FontWeight.Normal,
+                                                fontWeight = FontWeight.Medium,
                                                 fontSize = 12.sp,
                                                 lineHeight = 16.sp,
                                                 fontFeatureSettings = "tnum",
-                                                color = palette.textSecondary,
+                                                color = domainAccent,
                                             ),
                                             maxLines = 1,
                                         )
@@ -307,7 +350,7 @@ fun GameHostScreen(
                                         modifier = Modifier
                                             .fillMaxWidth(animatedProgress)
                                             .height(2.dp)
-                                            .background(palette.accent),
+                                            .background(domainAccent),
                                     )
                                 }
                             }
@@ -477,6 +520,7 @@ fun GameHostScreen(
 @Composable
 private fun CountdownView(
     plugin: BrainGamePlugin,
+    domainAccent: Color,
     countdown: Int,
 ) {
     val palette = LocalMindyPalette.current
@@ -539,7 +583,7 @@ private fun CountdownView(
                         c.y + (r * 0.94f * sin(ang)).toFloat(),
                     )
                     drawLine(
-                        color = palette.hairlineStrong,
+                        color = if (i % 3 == 0) domainAccent.copy(alpha = 0.55f) else palette.hairlineStrong,
                         start = p0,
                         end = p1,
                         strokeWidth = 1.dp.toPx(),
@@ -547,12 +591,22 @@ private fun CountdownView(
                     )
                 }
                 drawArc(
-                    color = palette.accent,
+                    color = domainAccent,
                     startAngle = -90f,
                     sweepAngle = ringFraction * 360f,
                     useCenter = false,
                     style = Stroke(stroke, cap = StrokeCap.Butt),
                 )
+                // Foveal fixation crosshair on GO to anchor gaze before trial 1
+                if (countdown == 0) {
+                    val arm = 28.dp.toPx()
+                    val gap = 22.dp.toPx()
+                    val fxColor = domainAccent.copy(alpha = 0.55f)
+                    drawLine(fxColor, Offset(c.x - arm - gap, c.y), Offset(c.x - gap, c.y), 1.5.dp.toPx())
+                    drawLine(fxColor, Offset(c.x + gap, c.y), Offset(c.x + arm + gap, c.y), 1.5.dp.toPx())
+                    drawLine(fxColor, Offset(c.x, c.y - arm - gap), Offset(c.x, c.y - gap), 1.5.dp.toPx())
+                    drawLine(fxColor, Offset(c.x, c.y + gap), Offset(c.x, c.y + arm + gap), 1.5.dp.toPx())
+                }
             }
             Text(
                 text = if (countdown > 0) countdown.toString() else "GO",
@@ -561,7 +615,7 @@ private fun CountdownView(
                     fontWeight = FontWeight.Medium,
                     fontSize = if (countdown > 0) 48.sp else 36.sp,
                     fontFeatureSettings = "tnum",
-                    color = palette.accent,
+                    color = domainAccent,
                 ),
             )
         }
@@ -635,20 +689,33 @@ private fun BriefingView(
         ) {
             Spacer(Modifier.height(8.dp))
 
-            // Quiet Matte Icon Tile
+            // Psychophysical Specimen Frame with bespoke CardPreviewGlyph
             Surface(
-                modifier = Modifier.size(64.dp),
+                modifier = Modifier.size(72.dp),
                 shape = RoundedCornerShape(16.dp),
-                color = palette.surfaceCard,
-                border = BorderStroke(1.dp, palette.hairline),
+                color = if (palette.isDark) domainAccent.copy(alpha = 0.12f) else palette.surfaceElevated,
+                border = BorderStroke(1.dp, domainAccent.copy(alpha = 0.28f)),
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = GameIconCatalog.iconFor(plugin.id),
-                        contentDescription = plugin.title,
-                        tint = palette.textPrimary,
-                        modifier = Modifier.size(28.dp),
-                    )
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val b = 7.dp.toPx()
+                        val pad = 6.dp.toPx()
+                        val bracket = domainAccent.copy(alpha = 0.45f)
+                        val sw = 1.dp.toPx()
+                        // Top-left
+                        drawLine(bracket, Offset(pad, pad), Offset(pad + b, pad), sw)
+                        drawLine(bracket, Offset(pad, pad), Offset(pad, pad + b), sw)
+                        // Top-right
+                        drawLine(bracket, Offset(size.width - pad, pad), Offset(size.width - pad - b, pad), sw)
+                        drawLine(bracket, Offset(size.width - pad, pad), Offset(size.width - pad, pad + b), sw)
+                        // Bottom-left
+                        drawLine(bracket, Offset(pad, size.height - pad), Offset(pad + b, size.height - pad), sw)
+                        drawLine(bracket, Offset(pad, size.height - pad), Offset(pad, size.height - pad - b), sw)
+                        // Bottom-right
+                        drawLine(bracket, Offset(size.width - pad, size.height - pad), Offset(size.width - pad - b, size.height - pad), sw)
+                        drawLine(bracket, Offset(size.width - pad, size.height - pad), Offset(size.width - pad, size.height - pad - b), sw)
+                    }
+                    plugin.CardPreviewGlyph(modifier = Modifier.size(44.dp))
                 }
             }
 
@@ -679,9 +746,37 @@ private fun BriefingView(
                     ),
                     textAlign = TextAlign.Center,
                 )
+                Spacer(Modifier.height(4.dp))
+                // 10-tick tier mastery scale
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    repeat(10) { idx ->
+                        Box(
+                            modifier = Modifier
+                                .size(width = 12.dp, height = 4.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(
+                                    if (idx < initialTier) domainAccent else palette.surfaceElevated,
+                                ),
+                        )
+                    }
+                }
+                Text(
+                    text = "Tier $initialTier / 10",
+                    style = TextStyle(
+                        fontFamily = MindyMonoFont,
+                        fontWeight = FontWeight.Normal,
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                        fontFeatureSettings = "tnum",
+                        color = palette.textMuted,
+                    ),
+                )
             }
 
-            // How to play Card
+            // How to play + Real-world transfer Card
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
@@ -712,6 +807,33 @@ private fun BriefingView(
                             color = palette.textPrimary,
                         ),
                     )
+                    if (spec.realWorldApplication.isNotBlank()) {
+                        HorizontalDivider(
+                            color = palette.hairline,
+                            thickness = 1.dp,
+                            modifier = Modifier.padding(vertical = 4.dp),
+                        )
+                        Text(
+                            text = "Real-world transfer",
+                            style = TextStyle(
+                                fontFamily = MindyBodyFont,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp,
+                                color = palette.textMuted,
+                            ),
+                        )
+                        Text(
+                            text = spec.realWorldApplication,
+                            style = TextStyle(
+                                fontFamily = MindyBodyFont,
+                                fontWeight = FontWeight.Normal,
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp,
+                                color = palette.textSecondary,
+                            ),
+                        )
+                    }
                 }
             }
 
@@ -743,7 +865,7 @@ private fun BriefingView(
                             color = if (selected) palette.surfaceElevated else palette.surfaceCard,
                             border = BorderStroke(
                                 width = 1.dp,
-                                color = if (selected) palette.accent else palette.hairline,
+                                color = if (selected) domainAccent else palette.hairline,
                             ),
                         ) {
                             Row(
@@ -784,7 +906,7 @@ private fun BriefingView(
                                         .clip(CircleShape)
                                         .border(
                                             width = if (selected) 6.dp else 1.5.dp,
-                                            color = if (selected) palette.accent else palette.hairlineStrong,
+                                            color = if (selected) domainAccent else palette.hairlineStrong,
                                             shape = CircleShape,
                                         ),
                                 )
@@ -799,7 +921,8 @@ private fun BriefingView(
         Spacer(Modifier.height(12.dp))
         MindyPrimaryButton(
             text = "Start session",
-            accentColor = palette.accent,
+            accentColor = domainAccent,
+            useHyperAmberGradient = false,
             icon = Icons.Rounded.PlayArrow,
             modifier = Modifier.fillMaxWidth(),
             onClick = onStart,
@@ -885,16 +1008,11 @@ private fun SummaryView(
             Surface(
                 modifier = Modifier.size(48.dp),
                 shape = RoundedCornerShape(12.dp),
-                color = palette.surfaceCard,
-                border = BorderStroke(1.dp, palette.hairline),
+                color = if (palette.isDark) domainAccent.copy(alpha = 0.14f) else palette.surfaceElevated,
+                border = BorderStroke(1.dp, domainAccent.copy(alpha = 0.25f)),
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = GameIconCatalog.iconFor(plugin.id),
-                        contentDescription = null,
-                        tint = palette.textPrimary,
-                        modifier = Modifier.size(22.dp),
-                    )
+                    plugin.CardPreviewGlyph(modifier = Modifier.size(28.dp))
                 }
             }
 
@@ -946,7 +1064,7 @@ private fun SummaryView(
                         fontSize = 44.sp,
                         lineHeight = 48.sp,
                         fontFeatureSettings = "tnum",
-                        color = palette.textPrimary,
+                        color = if (accPct >= 78) palette.positive else domainAccent,
                     ),
                 )
                 Text(
@@ -959,6 +1077,20 @@ private fun SummaryView(
                         color = palette.textSecondary,
                     ),
                     textAlign = TextAlign.Center,
+                )
+            }
+
+            // ZPD Equilibrium Gauge Card
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = palette.surfaceCard,
+                border = BorderStroke(1.dp, palette.hairline),
+            ) {
+                ZpdEquilibriumGauge(
+                    accuracyPercent = accPct,
+                    accentColor = domainAccent,
+                    modifier = Modifier.padding(16.dp),
                 )
             }
 
@@ -996,7 +1128,97 @@ private fun SummaryView(
                         MetricCol(
                             label = "End tier",
                             value = "T${summary.endTier}",
-                            color = palette.accent,
+                            color = domainAccent,
+                        )
+                    }
+                }
+            }
+
+            if (summary.trials.size >= 3) {
+                val stability = remember(summary.trials) {
+                    TelemetryCalculator.computeFocusStability(summary.trials)
+                }
+                val driftMs = remember(summary.trials) {
+                    val validRts = summary.trials
+                        .filter { it.isCorrect && !it.isStopTrial && it.reactionTimeMs > 0L }
+                        .map { it.reactionTimeMs }
+                    if (validRts.size < 6) {
+                        null
+                    } else {
+                        val half = validRts.size / 2
+                        val first = validRts.subList(0, half).sorted()
+                        val second = validRts.subList(half, validRts.size).sorted()
+                        val firstMed = first[first.size / 2]
+                        val secondMed = second[second.size / 2]
+                        (secondMed - firstMed).toInt()
+                    }
+                }
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = palette.surfaceCard,
+                    border = BorderStroke(1.dp, palette.hairline),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Session staircase & RT",
+                                style = TextStyle(
+                                    fontFamily = MindyBodyFont,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp,
+                                    color = palette.textMuted,
+                                ),
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (stability != null) {
+                                    Text(
+                                        text = "IIV $stability",
+                                        style = TextStyle(
+                                            fontFamily = MindyMonoFont,
+                                            fontWeight = FontWeight.Normal,
+                                            fontSize = 11.sp,
+                                            lineHeight = 14.sp,
+                                            fontFeatureSettings = "tnum",
+                                            color = palette.textSecondary,
+                                        ),
+                                    )
+                                }
+                                if (driftMs != null) {
+                                    val prefix = if (driftMs > 0) "+" else ""
+                                    val driftColor = when {
+                                        driftMs <= 0 -> palette.positive
+                                        driftMs > 25 -> palette.accent
+                                        else -> palette.textSecondary
+                                    }
+                                    Text(
+                                        text = "$prefix$driftMs ms drift",
+                                        style = TextStyle(
+                                            fontFamily = MindyMonoFont,
+                                            fontWeight = FontWeight.Normal,
+                                            fontSize = 11.sp,
+                                            lineHeight = 14.sp,
+                                            fontFeatureSettings = "tnum",
+                                            color = driftColor,
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+                        SessionStaircaseTraceChart(
+                            trials = summary.trials,
+                            accentColor = domainAccent,
                         )
                     }
                 }
@@ -1156,7 +1378,8 @@ private fun SummaryView(
             if (onNextInRitual != null) {
                 MindyPrimaryButton(
                     text = ritualStepLabel ?: "Next exercise",
-                    accentColor = palette.accent,
+                    accentColor = domainAccent,
+                    useHyperAmberGradient = false,
                     icon = Icons.Rounded.PlayArrow,
                     modifier = Modifier.fillMaxWidth(),
                     onClick = onNextInRitual,
@@ -1169,7 +1392,8 @@ private fun SummaryView(
             } else {
                 MindyPrimaryButton(
                     text = "Play again",
-                    accentColor = palette.accent,
+                    accentColor = domainAccent,
+                    useHyperAmberGradient = false,
                     icon = Icons.Rounded.Refresh,
                     modifier = Modifier.fillMaxWidth(),
                     onClick = onPlayAgain,

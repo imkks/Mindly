@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -103,8 +104,8 @@ fun ProfileScreen(
                 Surface(
                     modifier = Modifier.size(64.dp),
                     shape = CircleShape,
-                    color = palette.surfaceCard,
-                    border = BorderStroke(1.dp, palette.hairlineStrong),
+                    color = palette.accent.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, palette.hairline),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Text(
@@ -114,7 +115,7 @@ fun ProfileScreen(
                                 fontWeight = FontWeight.Medium,
                                 fontSize = 20.sp,
                                 lineHeight = 24.sp,
-                                color = palette.textPrimary,
+                                color = palette.accent,
                             ),
                         )
                     }
@@ -181,7 +182,7 @@ fun ProfileScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 SummaryStatCard("${profile.totalSessions}", "Sessions", Modifier.weight(1f))
-                SummaryStatCard("${profile.currentStreakDays}d", "Streak", Modifier.weight(1f))
+                SummaryStatCard("${profile.currentStreakDays}d", "Streak", Modifier.weight(1f), valueColor = palette.accent)
                 SummaryStatCard("${profile.exploredGamesCount}/51", "Explored", Modifier.weight(1f))
             }
         }
@@ -337,14 +338,22 @@ fun ProfileScreen(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(6.dp)
-                                    .clip(CircleShape)
-                                    .background(accent),
-                            )
+                                    .size(28.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(accent.copy(alpha = 0.14f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = domainIcon(cat),
+                                    contentDescription = null,
+                                    tint = accent,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
                             Text(
                                 text = cat.displayName,
                                 style = TextStyle(
@@ -383,6 +392,57 @@ fun ProfileScreen(
                         ),
                     )
 
+                    if (m.isCalibrated) {
+                        val scoreFrac = ((m.score0To100 ?: 0) / 100f).coerceIn(0f, 1f)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(8.dp),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(4.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(palette.surfaceElevated),
+                            ) {
+                                if (scoreFrac > 0f) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(scoreFrac)
+                                            .fillMaxHeight()
+                                            .clip(RoundedCornerShape(2.dp))
+                                            .background(accent),
+                                    )
+                                }
+                            }
+                            Row(modifier = Modifier.fillMaxWidth()) {
+                                Box(modifier = Modifier.weight(0.8f))
+                                Box(
+                                    modifier = Modifier
+                                        .width(1.dp)
+                                        .height(8.dp)
+                                        .background(palette.hairlineStrong),
+                                )
+                                Box(modifier = Modifier.weight(0.2f))
+                            }
+                        }
+                    } else {
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            repeat(5) { pipIdx ->
+                                Box(
+                                    modifier = Modifier
+                                        .size(width = 14.dp, height = 4.dp)
+                                        .clip(RoundedCornerShape(2.dp))
+                                        .background(
+                                            if (pipIdx < m.calibrationProgress) accent else palette.surfaceElevated,
+                                        ),
+                                )
+                            }
+                        }
+                    }
+
                     Text(
                         text = m.realWorldBenefit,
                         style = TextStyle(
@@ -409,13 +469,13 @@ fun ProfileScreen(
                                 fontWeight = FontWeight.Medium,
                                 fontSize = 13.sp,
                                 lineHeight = 18.sp,
-                                color = palette.textPrimary,
+                                color = accent,
                             ),
                         )
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
                             contentDescription = null,
-                            tint = palette.textSecondary,
+                            tint = accent,
                             modifier = Modifier.size(16.dp),
                         )
                     }
@@ -461,6 +521,7 @@ fun ProfileScreen(
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     achievements.take(5).forEach { badge ->
+                        val badgeColor = achievementColor(badge.id, palette)
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -469,17 +530,17 @@ fun ProfileScreen(
                             Surface(
                                 modifier = Modifier.size(48.dp),
                                 shape = CircleShape,
-                                color = palette.surfaceCard,
+                                color = if (badge.unlocked) badgeColor.copy(alpha = 0.14f) else palette.surfaceCard,
                                 border = BorderStroke(
                                     1.dp,
-                                    if (badge.unlocked) palette.accent else palette.hairline,
+                                    if (badge.unlocked) badgeColor.copy(alpha = 0.45f) else palette.hairline,
                                 ),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = achievementIcon(badge.id),
                                         contentDescription = badge.title,
-                                        tint = if (badge.unlocked) palette.accent else palette.textMuted,
+                                        tint = if (badge.unlocked) badgeColor else palette.textMuted,
                                         modifier = Modifier.size(20.dp),
                                     )
                                 }
@@ -534,6 +595,7 @@ fun ProfileScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     achievements.forEach { badge ->
+                        val badgeColor = achievementColor(badge.id, palette)
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -541,7 +603,7 @@ fun ProfileScreen(
                             Icon(
                                 imageVector = if (badge.unlocked) Icons.Rounded.CheckCircle else achievementIcon(badge.id),
                                 contentDescription = null,
-                                tint = if (badge.unlocked) palette.accent else palette.textMuted,
+                                tint = if (badge.unlocked) badgeColor else palette.textMuted,
                                 modifier = Modifier.size(18.dp),
                             )
                             Column {
@@ -580,7 +642,12 @@ fun ProfileScreen(
 }
 
 @Composable
-private fun SummaryStatCard(value: String, label: String, modifier: Modifier = Modifier) {
+private fun SummaryStatCard(
+    value: String,
+    label: String,
+    modifier: Modifier = Modifier,
+    valueColor: Color = LocalMindyPalette.current.textPrimary,
+) {
     val palette = LocalMindyPalette.current
     Surface(
         modifier = modifier,
@@ -601,7 +668,7 @@ private fun SummaryStatCard(value: String, label: String, modifier: Modifier = M
                     fontSize = 24.sp,
                     lineHeight = 28.sp,
                     fontFeatureSettings = "tnum",
-                    color = palette.textPrimary,
+                    color = valueColor,
                 ),
                 maxLines = 1,
             )
@@ -750,4 +817,13 @@ private fun achievementIcon(id: String): ImageVector = when (id) {
     "switch_agile" -> Icons.Rounded.SwapHoriz
     "memory_thread_keeper" -> Icons.Rounded.Psychology
     else -> Icons.Rounded.CheckCircle
+}
+
+private fun achievementColor(id: String, palette: com.evertrail.mindy.core.designsystem.MindyPalette): Color = when (id) {
+    "seven_day_ritual" -> palette.accent
+    "baseline_set" -> palette.speedCyan
+    "impulse_brake" -> palette.logicRose
+    "switch_agile" -> palette.flexEmerald
+    "memory_thread_keeper" -> palette.memoryViolet
+    else -> palette.accent
 }

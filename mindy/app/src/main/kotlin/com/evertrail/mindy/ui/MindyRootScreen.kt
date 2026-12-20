@@ -145,7 +145,10 @@ fun MindyRootScreen(
                             ritualGameIds = dailyRitual.gameIds,
                             ritualCompletedIds = dailyRitual.completedIds,
                             activeMemoryThread = activeThread,
+                            pluginsById = viewModel.pluginsById,
                             isAudioMuted = prefs.audioMuted,
+                            baselineLatencyMs = baselineLatency,
+                            onOpenCalibration = { showCalibration = true },
                             onToggleAudio = { viewModel.toggleAudioMute() },
                             onLaunchGame = { gid ->
                                 activeQueue = emptyList()
@@ -183,6 +186,7 @@ fun MindyRootScreen(
                             onSelectFilter = { trainFilter = it },
                             savedTiers = savedTiers,
                             playedTodayIds = profile.playedTodayGameIds,
+                            pluginsById = viewModel.pluginsById,
                             onLaunchGame = { gid ->
                                 activeQueue = emptyList()
                                 queueIndex = 0

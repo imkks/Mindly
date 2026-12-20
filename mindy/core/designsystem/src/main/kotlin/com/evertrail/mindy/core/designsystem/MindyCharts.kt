@@ -7,6 +7,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,6 +31,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -44,6 +47,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
@@ -52,8 +56,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.evertrail.mindy.core.neuro.TrialEvent
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 @Immutable
@@ -324,7 +330,7 @@ fun WeeklyProgressBarChart(
                                             if (isHighlighted) {
                                                 palette.accent
                                             } else {
-                                                palette.textMuted.copy(alpha = 0.45f)
+                                                palette.accent.copy(alpha = if (palette.isDark) 0.38f else 0.32f)
                                             },
                                         ),
                                 )
@@ -403,6 +409,25 @@ fun DualModeRadarChart(
             )
         }
 
+        // Faint dashed 80% equilibrium pentagon benchmark
+        val eqRadius = radius * 0.80f
+        val eqPath = Path()
+        for (i in 0 until n) {
+            val angle = startAngle + i * angleStep
+            val px = cx + (eqRadius * cos(angle)).toFloat()
+            val py = cy + (eqRadius * sin(angle)).toFloat()
+            if (i == 0) eqPath.moveTo(px, py) else eqPath.lineTo(px, py)
+        }
+        eqPath.close()
+        drawPath(
+            path = eqPath,
+            color = palette.positive.copy(alpha = 0.35f),
+            style = Stroke(
+                width = 1.dp.toPx(),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f),
+            ),
+        )
+
         // Spokes
         for (i in 0 until n) {
             val angle = startAngle + i * angleStep
@@ -455,18 +480,19 @@ fun DualModeRadarChart(
 
         drawPath(
             path = polyPath,
-            color = fillColor.copy(alpha = 0.14f),
+            color = fillColor.copy(alpha = 0.18f),
         )
         drawPath(
             path = polyPath,
             color = fillColor,
-            style = Stroke(width = 1.5.dp.toPx(), join = StrokeJoin.Round),
+            style = Stroke(width = 2.dp.toPx(), join = StrokeJoin.Round),
         )
 
-        // Vertex dots
+        // Vertex dots with subtle matte domain-colored outer ring
         points.forEachIndexed { idx, pt ->
-            drawCircle(color = palette.surfaceCard, radius = 4.dp.toPx(), center = pt)
-            drawCircle(color = axes[idx].dotColor, radius = 3.dp.toPx(), center = pt)
+            drawCircle(color = axes[idx].dotColor.copy(alpha = 0.20f), radius = 7.dp.toPx(), center = pt)
+            drawCircle(color = palette.surfaceCard, radius = 4.5.dp.toPx(), center = pt)
+            drawCircle(color = axes[idx].dotColor, radius = 3.5.dp.toPx(), center = pt)
         }
 
         // Labels
@@ -504,21 +530,72 @@ fun SmoothAreaTrendChart(
     modifier: Modifier = Modifier,
     targetBand: ClosedFloatingPointRange<Float>? = null,
     targetBandLabel: String? = null,
+    targetBandColor: Color = lineColor,
+    onSelectedIndexChange: ((Int?) -> Unit)? = null,
 ) {
     val palette = LocalMindyPalette.current
     val textMeasurer = rememberTextMeasurer()
     var targetAnim by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(points) { targetAnim = 1f }
+    var selectedIdx by remember(points) { mutableStateOf<Int?>(null) }
+    LaunchedEffect(points) {
+        targetAnim = 1f
+        onSelectedIndexChange?.invoke(null)
+    }
     val progress by animateFloatAsState(
         targetValue = targetAnim,
         animationSpec = tween(MindyMotion.DurationSlow, easing = MindyMotion.Easing),
         label = "areaTrendAnim",
     )
 
-    Canvas(modifier = modifier.fillMaxWidth()) {
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .pointerInput(points) {
+                if (points.isEmpty()) return@pointerInput
+                val leftPadPx = 56.dp.toPx()
+                val rightPadPx = 12.dp.toPx()
+                fun resolveIdx(touchX: Float): Int {
+                    val chartW = (size.width - leftPadPx - rightPadPx).coerceAtLeast(1f)
+                    if (points.size == 1) return 0
+                    val frac = ((touchX - leftPadPx) / chartW).coerceIn(0f, 1f)
+                    return (frac * points.lastIndex).roundToInt().coerceIn(0, points.lastIndex)
+                }
+                detectTapGestures { offset ->
+                    val idx = resolveIdx(offset.x)
+                    val next = if (selectedIdx == idx) null else idx
+                    selectedIdx = next
+                    onSelectedIndexChange?.invoke(next)
+                }
+            }
+            .pointerInput(points) {
+                if (points.size < 2) return@pointerInput
+                val leftPadPx = 56.dp.toPx()
+                val rightPadPx = 12.dp.toPx()
+                fun resolveIdx(touchX: Float): Int {
+                    val chartW = (size.width - leftPadPx - rightPadPx).coerceAtLeast(1f)
+                    val frac = ((touchX - leftPadPx) / chartW).coerceIn(0f, 1f)
+                    return (frac * points.lastIndex).roundToInt().coerceIn(0, points.lastIndex)
+                }
+                detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        val idx = resolveIdx(offset.x)
+                        selectedIdx = idx
+                        onSelectedIndexChange?.invoke(idx)
+                    },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        val idx = resolveIdx(change.position.x)
+                        if (selectedIdx != idx) {
+                            selectedIdx = idx
+                            onSelectedIndexChange?.invoke(idx)
+                        }
+                    },
+                )
+            },
+    ) {
         val leftPad = 56.dp.toPx()
         val rightPad = 12.dp.toPx()
-        val topPad = 16.dp.toPx()
+        val topPad = 20.dp.toPx()
         val bottomPad = 24.dp.toPx()
         val chartW = (size.width - leftPad - rightPad).coerceAtLeast(1f)
         val chartH = (size.height - topPad - bottomPad).coerceAtLeast(1f)
@@ -572,20 +649,20 @@ fun SmoothAreaTrendChart(
             val centeredTop = ((topBandY + botBandY) / 2f) - bandH / 2f
             val centeredBot = centeredTop + bandH
             drawRoundRect(
-                color = lineColor.copy(alpha = 0.10f),
+                color = targetBandColor.copy(alpha = 0.12f),
                 topLeft = Offset(leftPad, centeredTop),
                 size = Size(chartW, bandH),
                 cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
             )
             drawLine(
-                color = lineColor.copy(alpha = 0.45f),
+                color = targetBandColor.copy(alpha = 0.55f),
                 start = Offset(leftPad, centeredTop),
                 end = Offset(leftPad + chartW, centeredTop),
                 strokeWidth = 1.dp.toPx(),
                 pathEffect = dash,
             )
             drawLine(
-                color = lineColor.copy(alpha = 0.45f),
+                color = targetBandColor.copy(alpha = 0.55f),
                 start = Offset(leftPad, centeredBot),
                 end = Offset(leftPad + chartW, centeredBot),
                 strokeWidth = 1.dp.toPx(),
@@ -599,7 +676,7 @@ fun SmoothAreaTrendChart(
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Normal,
                         fontFeatureSettings = "tnum",
-                        color = lineColor,
+                        color = targetBandColor,
                     ),
                 )
                 drawText(
@@ -663,7 +740,7 @@ fun SmoothAreaTrendChart(
             path = areaPath,
             brush = Brush.verticalGradient(
                 colors = listOf(
-                    lineColor.copy(alpha = 0.12f),
+                    lineColor.copy(alpha = 0.18f),
                     lineColor.copy(alpha = 0.0f),
                 ),
                 startY = topPad,
@@ -676,17 +753,73 @@ fun SmoothAreaTrendChart(
             style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
         )
 
+        // Vertical hairline cursor when scrubbing
+        val activeIdx = selectedIdx?.coerceIn(0, coords.lastIndex)
+        if (activeIdx != null) {
+            val activePt = coords[activeIdx]
+            drawLine(
+                color = palette.hairlineStrong,
+                start = Offset(activePt.x, topPad),
+                end = Offset(activePt.x, topPad + chartH),
+                strokeWidth = 1.dp.toPx(),
+            )
+        }
+
         coords.forEachIndexed { idx, pt ->
             val isLast = idx == coords.lastIndex
+            val isActive = idx == activeIdx
+            if (isActive) {
+                drawCircle(
+                    color = lineColor.copy(alpha = 0.24f),
+                    radius = 8.dp.toPx(),
+                    center = pt,
+                )
+            }
             drawCircle(
                 color = palette.surfaceCard,
-                radius = if (isLast) 5.dp.toPx() else 3.dp.toPx(),
+                radius = when {
+                    isActive -> 5.5.dp.toPx()
+                    isLast -> 5.dp.toPx()
+                    else -> 3.dp.toPx()
+                },
                 center = pt,
             )
             drawCircle(
                 color = lineColor,
-                radius = if (isLast) 3.5.dp.toPx() else 2.dp.toPx(),
+                radius = when {
+                    isActive -> 4.dp.toPx()
+                    isLast -> 3.5.dp.toPx()
+                    else -> 2.dp.toPx()
+                },
                 center = pt,
+            )
+        }
+
+        // Compact floating readout above selected point
+        if (activeIdx != null) {
+            val pt = points[activeIdx]
+            val coord = coords[activeIdx]
+            val readout = textMeasurer.measure(
+                text = "${pt.label} · ${yFormatter(pt.value)}",
+                style = TextStyle(
+                    fontFamily = MindyMonoFont,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    fontFeatureSettings = "tnum",
+                    color = palette.textPrimary,
+                ),
+            )
+            val rx = (coord.x - readout.size.width / 2f).coerceIn(leftPad, (size.width - readout.size.width).coerceAtLeast(leftPad))
+            val ry = (coord.y - readout.size.height - 10.dp.toPx()).coerceAtLeast(0f)
+            drawRoundRect(
+                color = palette.surfaceElevated,
+                topLeft = Offset((rx - 6.dp.toPx()).coerceAtLeast(leftPad - 4.dp.toPx()), (ry - 2.dp.toPx()).coerceAtLeast(0f)),
+                size = Size(readout.size.width + 12.dp.toPx(), readout.size.height + 4.dp.toPx()),
+                cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
+            )
+            drawText(
+                textLayoutResult = readout,
+                topLeft = Offset(rx, ry),
             )
         }
 
@@ -698,9 +831,9 @@ fun SmoothAreaTrendChart(
                     style = TextStyle(
                         fontFamily = MindyMonoFont,
                         fontSize = 11.sp,
-                        fontWeight = FontWeight.Normal,
+                        fontWeight = if (idx == activeIdx) FontWeight.Medium else FontWeight.Normal,
                         fontFeatureSettings = "tnum",
-                        color = palette.textMuted,
+                        color = if (idx == activeIdx) palette.textPrimary else palette.textMuted,
                     ),
                 )
                 drawText(
@@ -711,6 +844,424 @@ fun SmoothAreaTrendChart(
                     ),
                 )
             }
+        }
+    }
+}
+
+@Composable
+fun ZpdEquilibriumGauge(
+    accuracyPercent: Int,
+    accentColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalMindyPalette.current
+    val clamped = accuracyPercent.coerceIn(0, 100)
+    var targetFrac by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(clamped) { targetFrac = clamped / 100f }
+    val animFrac by animateFloatAsState(
+        targetValue = targetFrac,
+        animationSpec = tween(MindyMotion.DurationSlow, easing = MindyMotion.Easing),
+        label = "zpdGaugePin",
+    )
+
+    val (zoneLabel, pinColor) = when {
+        clamped in 76..86 -> "Optimal ZPD" to palette.positive
+        clamped > 86 -> "Ready to climb" to accentColor
+        else -> "High stretch" to palette.accent
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Equilibrium zone",
+                style = TextStyle(
+                    fontFamily = MindyBodyFont,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    color = palette.textMuted,
+                ),
+            )
+            Text(
+                text = zoneLabel,
+                style = TextStyle(
+                    fontFamily = MindyMonoFont,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    fontFeatureSettings = "tnum",
+                    color = pinColor,
+                ),
+            )
+        }
+
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(20.dp),
+        ) {
+            val trackH = 6.dp.toPx()
+            val trackTop = (size.height - trackH) / 2f
+
+            // Base track
+            drawRoundRect(
+                color = palette.surfaceElevated,
+                topLeft = Offset(0f, trackTop),
+                size = Size(size.width, trackH),
+                cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
+            )
+
+            // Soft 74-86% halo band
+            val haloStart = size.width * 0.74f
+            val haloW = size.width * 0.12f
+            drawRoundRect(
+                color = palette.positive.copy(alpha = 0.22f),
+                topLeft = Offset(haloStart, trackTop),
+                size = Size(haloW, trackH),
+                cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
+            )
+
+            // Crisp 78-82% core ZPD band
+            val coreStart = size.width * 0.78f
+            val coreW = size.width * 0.04f
+            drawRect(
+                color = palette.positive,
+                topLeft = Offset(coreStart, trackTop),
+                size = Size(coreW, trackH),
+            )
+
+            // Bracket ticks at 78% and 82%
+            drawLine(
+                color = palette.positive.copy(alpha = 0.85f),
+                start = Offset(coreStart, trackTop - 3.dp.toPx()),
+                end = Offset(coreStart, trackTop + trackH + 3.dp.toPx()),
+                strokeWidth = 1.dp.toPx(),
+            )
+            drawLine(
+                color = palette.positive.copy(alpha = 0.85f),
+                start = Offset(coreStart + coreW, trackTop - 3.dp.toPx()),
+                end = Offset(coreStart + coreW, trackTop + trackH + 3.dp.toPx()),
+                strokeWidth = 1.dp.toPx(),
+            )
+
+            // Animated marker needle
+            val pinX = (size.width * animFrac).coerceIn(3.dp.toPx(), size.width - 3.dp.toPx())
+            drawLine(
+                color = palette.surfaceCard,
+                start = Offset(pinX, 3.dp.toPx()),
+                end = Offset(pinX, size.height - 2.dp.toPx()),
+                strokeWidth = 4.dp.toPx(),
+                cap = StrokeCap.Round,
+            )
+            drawLine(
+                color = pinColor,
+                start = Offset(pinX, 4.dp.toPx()),
+                end = Offset(pinX, size.height - 3.dp.toPx()),
+                strokeWidth = 2.dp.toPx(),
+                cap = StrokeCap.Round,
+            )
+            drawCircle(
+                color = palette.surfaceCard,
+                radius = 4.dp.toPx(),
+                center = Offset(pinX, 4.dp.toPx()),
+            )
+            drawCircle(
+                color = pinColor,
+                radius = 3.dp.toPx(),
+                center = Offset(pinX, 4.dp.toPx()),
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            listOf("0%", "50%", "78–82% ZPD", "100%").forEachIndexed { idx, lbl ->
+                Text(
+                    text = lbl,
+                    style = TextStyle(
+                        fontFamily = MindyMonoFont,
+                        fontWeight = FontWeight.Normal,
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                        fontFeatureSettings = "tnum",
+                        color = if (idx == 2) palette.positive else palette.textMuted,
+                    ),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun SessionStaircaseTraceChart(
+    trials: List<TrialEvent>,
+    accentColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    if (trials.size < 3) return
+    val palette = LocalMindyPalette.current
+    val textMeasurer = rememberTextMeasurer()
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(116.dp),
+        ) {
+            val leftPad = 28.dp.toPx()
+            val rightPad = 6.dp.toPx()
+            val topPad = 8.dp.toPx()
+            val chartW = (size.width - leftPad - rightPad).coerceAtLeast(1f)
+            val upperH = (size.height - topPad) * 0.62f
+            val dividerY = topPad + upperH + 4.dp.toPx()
+            val lowerTop = dividerY + 4.dp.toPx()
+            val lowerH = (size.height - lowerTop - 2.dp.toPx()).coerceAtLeast(12.dp.toPx())
+
+            val rawMin = trials.minOf { it.difficultyTier }
+            val rawMax = trials.maxOf { it.difficultyTier }
+            val minT = (rawMin - 1).coerceAtLeast(1)
+            val maxT = (rawMax + 1).coerceAtMost(10).coerceAtLeast(minT + 1)
+            val spanT = (maxT - minT).coerceAtLeast(1)
+
+            fun mapTierY(tier: Int): Float {
+                val frac = ((tier - minT).toFloat() / spanT).coerceIn(0f, 1f)
+                return topPad + upperH * (1f - frac)
+            }
+
+            // Tier gridlines & mono labels
+            val dash = PathEffect.dashPathEffect(floatArrayOf(4f, 4f), 0f)
+            listOf(maxT, minT).forEach { t ->
+                val y = mapTierY(t)
+                drawLine(
+                    color = palette.hairline,
+                    start = Offset(leftPad, y),
+                    end = Offset(leftPad + chartW, y),
+                    strokeWidth = 1.dp.toPx(),
+                    pathEffect = dash,
+                )
+                val lbl = textMeasurer.measure(
+                    text = "T$t",
+                    style = TextStyle(
+                        fontFamily = MindyMonoFont,
+                        fontSize = 11.sp,
+                        fontFeatureSettings = "tnum",
+                        color = palette.textMuted,
+                    ),
+                )
+                drawText(
+                    textLayoutResult = lbl,
+                    topLeft = Offset(0f, (y - lbl.size.height / 2f).coerceIn(0f, upperH)),
+                )
+            }
+
+            // Step-function staircase path
+            val slotW = chartW / trials.size.toFloat()
+            val stepPath = Path()
+            val fillPath = Path()
+            trials.forEachIndexed { idx, trial ->
+                val x0 = leftPad + idx * slotW
+                val x1 = x0 + slotW
+                val y = mapTierY(trial.difficultyTier)
+                if (idx == 0) {
+                    stepPath.moveTo(x0, y)
+                    fillPath.moveTo(x0, topPad + upperH)
+                    fillPath.lineTo(x0, y)
+                } else {
+                    stepPath.lineTo(x0, y)
+                    fillPath.lineTo(x0, y)
+                }
+                stepPath.lineTo(x1, y)
+                fillPath.lineTo(x1, y)
+            }
+            fillPath.lineTo(leftPad + chartW, topPad + upperH)
+            fillPath.close()
+
+            drawPath(path = fillPath, color = accentColor.copy(alpha = 0.10f))
+            drawPath(
+                path = stepPath,
+                color = accentColor,
+                style = Stroke(width = 1.8.dp.toPx(), join = StrokeJoin.Miter),
+            )
+
+            // Divider between staircase & RT strip
+            drawLine(
+                color = palette.hairline,
+                start = Offset(leftPad, dividerY),
+                end = Offset(leftPad + chartW, dividerY),
+                strokeWidth = 1.dp.toPx(),
+            )
+
+            // Lower RT micro-bars per trial
+            val validRts = trials.map { it.reactionTimeMs }.filter { it > 0L }
+            val maxRt = (validRts.maxOrNull() ?: 600L).coerceAtLeast(100L)
+            val rtLbl = textMeasurer.measure(
+                text = "RT",
+                style = TextStyle(
+                    fontFamily = MindyMonoFont,
+                    fontSize = 11.sp,
+                    color = palette.textMuted,
+                ),
+            )
+            drawText(
+                textLayoutResult = rtLbl,
+                topLeft = Offset(0f, lowerTop + (lowerH - rtLbl.size.height) / 2f),
+            )
+
+            val barW = (slotW * 0.62f).coerceIn(2.dp.toPx(), 10.dp.toPx())
+            trials.forEachIndexed { idx, trial ->
+                val cx = leftPad + idx * slotW + slotW / 2f
+                val frac = if (trial.reactionTimeMs > 0L) {
+                    (trial.reactionTimeMs.toFloat() / maxRt.toFloat()).coerceIn(0.18f, 1f)
+                } else {
+                    0.22f
+                }
+                val h = lowerH * frac
+                val barColor = when {
+                    !trial.isCorrect -> palette.negative
+                    trial.isStopTrial || trial.isSwitchTrial -> palette.positive
+                    else -> accentColor
+                }
+                drawRoundRect(
+                    color = barColor,
+                    topLeft = Offset(cx - barW / 2f, lowerTop + lowerH - h),
+                    size = Size(barW, h),
+                    cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx()),
+                )
+            }
+        }
+
+        // Clean compact legend
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LegendLine("Tier", accentColor)
+            LegendDot("Hit", accentColor)
+            LegendDot("Switch/Stop", palette.positive)
+            LegendDot("Miss", palette.negative)
+        }
+    }
+}
+
+@Composable
+private fun LegendLine(label: String, color: Color) {
+    val palette = LocalMindyPalette.current
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .width(10.dp)
+                .height(2.dp)
+                .clip(RoundedCornerShape(1.dp))
+                .background(color),
+        )
+        Text(
+            text = label,
+            style = TextStyle(
+                fontFamily = MindyMonoFont,
+                fontWeight = FontWeight.Normal,
+                fontSize = 11.sp,
+                lineHeight = 14.sp,
+                color = palette.textMuted,
+            ),
+        )
+    }
+}
+
+@Composable
+private fun LegendDot(label: String, color: Color) {
+    val palette = LocalMindyPalette.current
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(6.dp)
+                .clip(CircleShape)
+                .background(color),
+        )
+        Text(
+            text = label,
+            style = TextStyle(
+                fontFamily = MindyMonoFont,
+                fontWeight = FontWeight.Normal,
+                fontSize = 11.sp,
+                lineHeight = 14.sp,
+                color = palette.textMuted,
+            ),
+        )
+    }
+}
+
+@Composable
+fun BiomarkerBulletBar(
+    fraction: Float?,
+    optimalRange: ClosedFloatingPointRange<Float>,
+    accentColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalMindyPalette.current
+    Canvas(
+        modifier = modifier
+            .width(92.dp)
+            .height(12.dp),
+    ) {
+        val trackH = 4.dp.toPx()
+        val trackTop = (size.height - trackH) / 2f
+        drawRoundRect(
+            color = palette.surfaceElevated,
+            topLeft = Offset(0f, trackTop),
+            size = Size(size.width, trackH),
+            cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
+        )
+
+        val optStart = size.width * optimalRange.start.coerceIn(0f, 1f)
+        val optEnd = size.width * optimalRange.endInclusive.coerceIn(0f, 1f)
+        val optW = (optEnd - optStart).coerceAtLeast(2.dp.toPx())
+        drawRoundRect(
+            color = palette.positive.copy(alpha = 0.22f),
+            topLeft = Offset(optStart, trackTop),
+            size = Size(optW, trackH),
+            cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
+        )
+        drawLine(
+            color = palette.positive.copy(alpha = 0.65f),
+            start = Offset(optStart, trackTop - 2.dp.toPx()),
+            end = Offset(optStart, trackTop + trackH + 2.dp.toPx()),
+            strokeWidth = 1.dp.toPx(),
+        )
+
+        if (fraction != null) {
+            val x = size.width * fraction.coerceIn(0.04f, 0.96f)
+            drawLine(
+                color = palette.surfaceCard,
+                start = Offset(x, 0.dp.toPx()),
+                end = Offset(x, size.height),
+                strokeWidth = 5.dp.toPx(),
+                cap = StrokeCap.Round,
+            )
+            drawLine(
+                color = accentColor,
+                start = Offset(x, 1.dp.toPx()),
+                end = Offset(x, size.height - 1.dp.toPx()),
+                strokeWidth = 3.dp.toPx(),
+                cap = StrokeCap.Round,
+            )
         }
     }
 }

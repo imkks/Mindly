@@ -37,7 +37,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,6 +55,7 @@ import com.evertrail.mindy.core.neuro.CognitiveCategory
 import com.evertrail.mindy.core.neuro.GameCatalog
 import com.evertrail.mindy.core.neuro.GameId
 import com.evertrail.mindy.core.neuro.GameSpec
+import com.evertrail.mindy.engine.gamehost.BrainGamePlugin
 
 enum class TrainFilter { ALL, CORE_FIVE, SPEED, FOCUS, MEMORY, FLEXIBILITY, LOGIC }
 
@@ -62,6 +65,7 @@ fun TrainScreen(
     onSelectFilter: (TrainFilter) -> Unit,
     savedTiers: Map<GameId, Int>,
     playedTodayIds: Set<GameId>,
+    pluginsById: Map<GameId, BrainGamePlugin>,
     onLaunchGame: (GameId) -> Unit,
 ) {
     val palette = LocalMindyPalette.current
@@ -228,22 +232,50 @@ fun TrainScreen(
             ) {
                 pills.forEach { (filter, label) ->
                     val selected = filter == selectedFilter
+                    val chipAccent = when (filter) {
+                        TrainFilter.SPEED -> palette.speedCyan
+                        TrainFilter.FOCUS -> palette.focusSky
+                        TrainFilter.MEMORY -> palette.memoryViolet
+                        TrainFilter.FLEXIBILITY -> palette.flexEmerald
+                        TrainFilter.LOGIC -> palette.logicRose
+                        TrainFilter.ALL, TrainFilter.CORE_FIVE -> null
+                    }
+                    val fillColor = when {
+                        selected && chipAccent != null -> chipAccent
+                        selected -> palette.textPrimary
+                        else -> palette.surfaceCard
+                    }
+                    val borderColor = when {
+                        selected -> fillColor
+                        else -> palette.hairline
+                    }
+                    val textColor = when {
+                        selected && chipAccent != null -> if (chipAccent.luminance() > 0.35f) Color(0xFF141415) else Color.White
+                        selected -> palette.canvas
+                        else -> palette.textSecondary
+                    }
                     Surface(
                         modifier = Modifier
                             .height(32.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .clickable { onSelectFilter(filter) },
                         shape = RoundedCornerShape(8.dp),
-                        color = if (selected) palette.textPrimary else palette.surfaceCard,
-                        border = BorderStroke(
-                            1.dp,
-                            if (selected) palette.textPrimary else palette.hairline,
-                        ),
+                        color = fillColor,
+                        border = BorderStroke(1.dp, borderColor),
                     ) {
-                        Box(
+                        Row(
                             modifier = Modifier.padding(horizontal = 12.dp),
-                            contentAlignment = Alignment.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
+                            if (!selected && chipAccent != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(chipAccent),
+                                )
+                            }
                             Text(
                                 text = label,
                                 style = TextStyle(
@@ -252,7 +284,7 @@ fun TrainScreen(
                                     fontSize = 12.sp,
                                     lineHeight = 16.sp,
                                     fontFeatureSettings = "tnum",
-                                    color = if (selected) palette.canvas else palette.textSecondary,
+                                    color = textColor,
                                 ),
                                 maxLines = 1,
                             )
@@ -331,6 +363,7 @@ fun TrainScreen(
                 items(items = games, key = { it.id.name }) { spec ->
                     GameLibraryRow(
                         spec = spec,
+                        plugin = pluginsById[spec.id],
                         tier = savedTiers[spec.id] ?: 1,
                         completedToday = spec.id in playedTodayIds,
                         onClick = { onLaunchGame(spec.id) },
@@ -345,12 +378,21 @@ fun TrainScreen(
 @Composable
 private fun GameLibraryRow(
     spec: GameSpec,
+    plugin: BrainGamePlugin?,
     tier: Int,
     completedToday: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalMindyPalette.current
+    val accent = spec.category.accentColor(palette)
+    val microTag = when {
+        spec.id.name.endsWith("_3D") -> "3D"
+        plugin?.supportsMemoryThread == true -> "Recall"
+        spec.isCoreStarter -> "Core"
+        else -> null
+    }
+    val masteryBlocks = ((tier + 1) / 2).coerceIn(1, 5)
 
     Surface(
         modifier = modifier
@@ -369,34 +411,60 @@ private fun GameLibraryRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Surface(
-                modifier = Modifier.size(40.dp),
-                shape = RoundedCornerShape(8.dp),
-                color = palette.surfaceElevated,
+                modifier = Modifier.size(44.dp),
+                shape = RoundedCornerShape(10.dp),
+                color = if (palette.isDark) accent.copy(alpha = 0.12f) else palette.surfaceElevated,
                 border = BorderStroke(1.dp, palette.hairline),
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = GameIconCatalog.iconFor(spec.id),
-                        contentDescription = null,
-                        tint = palette.textSecondary,
-                        modifier = Modifier.size(18.dp),
-                    )
+                    if (plugin != null) {
+                        plugin.CardPreviewGlyph(modifier = Modifier.size(28.dp))
+                    } else {
+                        Icon(
+                            imageVector = GameIconCatalog.iconFor(spec.id),
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                 }
             }
 
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = spec.title,
-                    style = TextStyle(
-                        fontFamily = MindyBodyFont,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 15.sp,
-                        lineHeight = 20.sp,
-                        color = palette.textPrimary,
-                    ),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = spec.title,
+                        style = TextStyle(
+                            fontFamily = MindyBodyFont,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 15.sp,
+                            lineHeight = 20.sp,
+                            color = palette.textPrimary,
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (microTag != null) {
+                        Text(
+                            text = microTag,
+                            style = TextStyle(
+                                fontFamily = MindyMonoFont,
+                                fontWeight = FontWeight.Normal,
+                                fontSize = 11.sp,
+                                lineHeight = 14.sp,
+                                color = palette.textMuted,
+                            ),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(palette.surfaceElevated)
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                }
                 Text(
                     text = spec.tagline,
                     style = TextStyle(
@@ -411,17 +479,38 @@ private fun GameLibraryRow(
                 )
             }
 
-            Text(
-                text = "T$tier",
-                style = TextStyle(
-                    fontFamily = MindyMonoFont,
-                    fontWeight = FontWeight.Normal,
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
-                    fontFeatureSettings = "tnum",
-                    color = palette.textMuted,
-                ),
-            )
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = "T$tier",
+                    style = TextStyle(
+                        fontFamily = MindyMonoFont,
+                        fontWeight = FontWeight.Normal,
+                        fontSize = 12.sp,
+                        lineHeight = 14.sp,
+                        fontFeatureSettings = "tnum",
+                        color = palette.textMuted,
+                    ),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    repeat(5) { blockIdx ->
+                        Box(
+                            modifier = Modifier
+                                .size(width = 5.dp, height = 3.dp)
+                                .clip(RoundedCornerShape(1.dp))
+                                .background(
+                                    when {
+                                        blockIdx >= masteryBlocks -> palette.surfaceElevated
+                                        tier > 1 -> accent
+                                        else -> accent.copy(alpha = 0.55f)
+                                    },
+                                ),
+                        )
+                    }
+                }
+            }
 
             Icon(
                 imageVector = if (completedToday) Icons.Rounded.Check else Icons.Rounded.ChevronRight,

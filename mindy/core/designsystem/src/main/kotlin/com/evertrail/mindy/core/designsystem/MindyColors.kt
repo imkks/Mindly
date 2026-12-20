@@ -49,19 +49,19 @@ val DarkMindyPalette = MindyPalette(
     textPrimary = Color(0xFFEDEDED),
     textSecondary = Color(0xFFA1A1A6),
     textMuted = Color(0xFF85858B),
-    accent = Color(0xFFE59A2B),
+    accent = Color(0xFFF59E0B),
     accentOnFill = Color(0xFF141415),
-    positive = Color(0xFF4CC38A),
-    negative = Color(0xFFE5484D),
-    ritualViolet = Color(0xFFE59A2B),
-    ritualVioletSoft = Color(0xFFE59A2B),
-    activityOrange = Color(0xFFE59A2B),
-    speedCyan = Color(0xFF4BB8C9),
-    focusSky = Color(0xFF5BA3D9),
-    memoryViolet = Color(0xFF9B8CC9),
-    logicRose = Color(0xFFC97B9A),
-    flexEmerald = Color(0xFF4CC38A),
-    signalCoral = Color(0xFFE5484D),
+    positive = Color(0xFF10B981),
+    negative = Color(0xFFF43F5E),
+    ritualViolet = Color(0xFFF59E0B),
+    ritualVioletSoft = Color(0xFFF59E0B),
+    activityOrange = Color(0xFFF59E0B),
+    speedCyan = Color(0xFF22D3EE),
+    focusSky = Color(0xFF3B82F6),
+    memoryViolet = Color(0xFF8B7CFF),
+    logicRose = Color(0xFFF43F5E),
+    flexEmerald = Color(0xFF10B981),
+    signalCoral = Color(0xFFF43F5E),
 )
 
 val LightMindyPalette = MindyPalette(
@@ -77,19 +77,19 @@ val LightMindyPalette = MindyPalette(
     textPrimary = Color(0xFF171717),
     textSecondary = Color(0xFF525252),
     textMuted = Color(0xFF737373),
-    accent = Color(0xFFB45309),
+    accent = Color(0xFFD97706),
     accentOnFill = Color(0xFFFFFFFF),
-    positive = Color(0xFF16A34A),
-    negative = Color(0xFFDC2626),
-    ritualViolet = Color(0xFFB45309),
-    ritualVioletSoft = Color(0xFFB45309),
-    activityOrange = Color(0xFFB45309),
-    speedCyan = Color(0xFF0E7490),
-    focusSky = Color(0xFF1D6FA5),
-    memoryViolet = Color(0xFF6D5CAE),
-    logicRose = Color(0xFFA6446C),
-    flexEmerald = Color(0xFF15803D),
-    signalCoral = Color(0xFFDC2626),
+    positive = Color(0xFF059669),
+    negative = Color(0xFFE11D48),
+    ritualViolet = Color(0xFFD97706),
+    ritualVioletSoft = Color(0xFFD97706),
+    activityOrange = Color(0xFFD97706),
+    speedCyan = Color(0xFF0891B2),
+    focusSky = Color(0xFF2563EB),
+    memoryViolet = Color(0xFF6D4AFF),
+    logicRose = Color(0xFFE11D48),
+    flexEmerald = Color(0xFF059669),
+    signalCoral = Color(0xFFE11D48),
 )
 
 val LocalMindyPalette = staticCompositionLocalOf { DarkMindyPalette }
@@ -112,31 +112,31 @@ object MindyColors {
     val TextMuted = Color(0xFF85858B)
 
     // Primary & activity tokens
-    val RitualViolet = Color(0xFFE59A2B)
-    val RitualVioletSoft = Color(0xFFE59A2B)
-    val ActivityOrange = Color(0xFFE59A2B)
+    val RitualViolet = Color(0xFFF59E0B)
+    val RitualVioletSoft = Color(0xFFF59E0B)
+    val ActivityOrange = Color(0xFFF59E0B)
 
     // Legacy aliases mapped cleanly into the matte graphite palette
-    val HyperGold = Color(0xFFE59A2B)
-    val HyperAmber = Color(0xFFE59A2B)
-    val HyperOrange = Color(0xFFE59A2B)
+    val HyperGold = Color(0xFFF59E0B)
+    val HyperAmber = Color(0xFFF59E0B)
+    val HyperOrange = Color(0xFFF59E0B)
     val MetallicSilver = Color(0xFFA1A1A6)
 
-    // Restrained 5-domain accents
-    val SpeedCyan = Color(0xFF4BB8C9)
-    val FocusSky = Color(0xFF5BA3D9)
-    val MemoryViolet = Color(0xFF9B8CC9)
-    val LogicRose = Color(0xFFC97B9A)
-    val FlexEmerald = Color(0xFF4CC38A)
+    // Vivid 5-domain accents
+    val SpeedCyan = Color(0xFF22D3EE)
+    val FocusSky = Color(0xFF3B82F6)
+    val MemoryViolet = Color(0xFF8B7CFF)
+    val LogicRose = Color(0xFFF43F5E)
+    val FlexEmerald = Color(0xFF10B981)
 
     // Preserved aliases used by existing games
-    val FocusViolet = Color(0xFF5BA3D9)
-    val MemoryAmber = Color(0xFF9B8CC9)
-    val FlexMagenta = Color(0xFF4CC38A)
-    val LogicEmerald = Color(0xFF4CC38A)
+    val FocusViolet = Color(0xFF3B82F6)
+    val MemoryAmber = Color(0xFF8B7CFF)
+    val FlexMagenta = Color(0xFF10B981)
+    val LogicEmerald = Color(0xFF10B981)
 
     // Reserved strictly for Stop-Signals, Glitch Brakes, Rule Conflicts & Destructive actions
-    val SignalCoral = Color(0xFFE5484D)
+    val SignalCoral = Color(0xFFF43F5E)
 }
 
 fun CognitiveCategory.accentColor(): Color = when (this) {

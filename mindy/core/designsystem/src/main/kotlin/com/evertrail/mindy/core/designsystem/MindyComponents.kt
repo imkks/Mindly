@@ -587,6 +587,11 @@ fun MindyFloatingDock(
                         animationSpec = tween(MindyMotion.DurationFast, easing = MindyMotion.Easing),
                         label = "dockBg",
                     )
+                    val iconTint by animateColorAsState(
+                        targetValue = if (item.selected) palette.accent else palette.textMuted,
+                        animationSpec = tween(MindyMotion.DurationFast, easing = MindyMotion.Easing),
+                        label = "dockIconTint",
+                    )
                     val fg by animateColorAsState(
                         targetValue = if (item.selected) palette.textPrimary else palette.textMuted,
                         animationSpec = tween(MindyMotion.DurationFast, easing = MindyMotion.Easing),
@@ -621,7 +626,7 @@ fun MindyFloatingDock(
                             Icon(
                                 imageVector = item.icon,
                                 contentDescription = item.label,
-                                tint = fg,
+                                tint = iconTint,
                                 modifier = Modifier.size(20.dp),
                             )
                             Text(
@@ -681,7 +686,7 @@ fun MindyPrimaryButton(
     val contentColor = if (useHyperAmberGradient) {
         palette.canvas
     } else {
-        if (fillColor.luminance() > 0.45f) Color(0xFF141415) else Color.White
+        if (fillColor.luminance() > 0.35f) Color(0xFF141415) else Color.White
     }
 
     Surface(

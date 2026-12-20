@@ -1,0 +1,33 @@
+# Compiled class & Android binary files
+*.class
+*.dex
+*.apk
+*.ap_
+*.aab
+*.hprof
+
+# Gradle & Kotlin build outputs and caches
+build/
+.gradle/
+.kotlin/
+captures/
+.cxx/
+.externalNativeBuild/
+
+# Keep Gradle wrapper jar
+!**/gradle/wrapper/gradle-wrapper.jar
+
+# Local configuration (SDK path, etc.)
+local.properties
+
+# Android Studio / IntelliJ IDEA
+.idea/
+*.iml
+.navigation/
+
+# Python
+__pycache__/
+*.py[cod]
+
+# macOS
+.DS_Store
