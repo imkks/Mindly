@@ -1,0 +1,343 @@
+package com.evertrail.mindy.games.memory
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.dp
+import com.evertrail.mindy.core.designsystem.EllipticalContactShadow
+import com.evertrail.mindy.core.designsystem.MindyColors
+import com.evertrail.mindy.core.designsystem.ObsidianCard
+import com.evertrail.mindy.core.neuro.AdaptiveStaircase
+import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.GameId
+import com.evertrail.mindy.core.neuro.TelemetryCalculator
+import com.evertrail.mindy.core.neuro.TrialEvent
+import com.evertrail.mindy.core.sensory.SensoryBridge
+import com.evertrail.mindy.engine.gamehost.BrainGamePlugin
+import com.evertrail.mindy.engine.gamehost.GameController
+import com.evertrail.mindy.engine.gamehost.GameHudState
+import com.evertrail.mindy.engine.gamehost.GameModeOption
+import com.evertrail.mindy.engine.gamehost.GameSummary
+import com.evertrail.mindy.engine.gamehost.IsometricProjection
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+import kotlin.math.PI
+import kotlin.math.roundToInt
+
+private enum class RoomPhase { STUDY, ROTATE, RECALL, FEEDBACK }
+
+private data class RoomUiState(
+    val phase: RoomPhase = RoomPhase.STUDY,
+    val gridSize: Int = 3,
+    val targetTiles: Set<Pair<Int, Int>> = emptySet(),
+    val selectedTiles: Set<Pair<Int, Int>> = emptySet(),
+    val targetYawDeg: Float = 38f,
+    val rotationDeltaDeg: Int = 90,
+)
+
+private class RoomRecall3DController(
+    private val staircase: AdaptiveStaircase,
+    private val sensory: SensoryBridge,
+    private val baselineLatencyMs: Long,
+) : GameController {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val totalRounds = 6
+    private var currentRound = 0
+    private var isPaused = false
+    private var job: Job? = null
+    private var recallStartMs = 0L
+    private val trials = mutableListOf<TrialEvent>()
+    private var lastScale = 64f
+    private var lastOrigin = Offset.Zero
+    private var currentYawRad = 0f
+
+    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier))
+    override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
+
+    private val _summary = MutableStateFlow<GameSummary?>(null)
+    override val summary: StateFlow<GameSummary?> = _summary.asStateFlow()
+
+    val uiState = MutableStateFlow(RoomUiState())
+
+    override fun start() {
+        currentRound = 0
+        trials.clear()
+        nextRound()
+    }
+
+    override fun pause() {
+        isPaused = true
+        job?.cancel()
+    }
+
+    override fun resume() {
+        if (!isPaused) return
+        isPaused = false
+        if (uiState.value.phase != RoomPhase.RECALL) nextRound()
+    }
+
+    override fun stop() {
+        job?.cancel()
+        scope.cancel()
+    }
+
+    fun updateTransform(scale: Float, origin: Offset, yawRad: Float) {
+        lastScale = scale
+        lastOrigin = origin
+        currentYawRad = yawRad
+    }
+
+    private fun nextRound() {
+        if (isPaused) return
+        if (currentRound >= totalRounds) {
+            finishSession()
+            return
+        }
+        currentRound++
+        val size = if (staircase.currentTier >= 4) 4 else 3
+        val count = (3 + staircase.currentTier / 3).coerceIn(3, 5)
+        val allTiles = buildList {
+            for (r in 0 until size) for (c in 0 until size) add(c to r)
+        }
+        val targets = allTiles.shuffled().take(count).toSet()
+        val deltaDeg = if (staircase.currentTier >= 3 && currentRound % 2 == 0) 180 else 90
+        val startYaw = 38f
+
+        uiState.value = RoomUiState(
+            phase = RoomPhase.STUDY,
+            gridSize = size,
+            targetTiles = targets,
+            selectedTiles = emptySet(),
+            targetYawDeg = startYaw,
+            rotationDeltaDeg = deltaDeg,
+        )
+        updateHud("Memorize $count glowing amber landmarks")
+
+        job?.cancel()
+        job = scope.launch {
+            delay(4200L)
+            sensory.onRuleShift()
+            uiState.value = uiState.value.copy(
+                phase = RoomPhase.ROTATE,
+                targetYawDeg = startYaw + deltaDeg,
+            )
+            updateHud("Rotating chamber ${deltaDeg}°…")
+            delay(1150L)
+            recallStartMs = System.currentTimeMillis()
+            uiState.value = uiState.value.copy(phase = RoomPhase.RECALL)
+            updateHud("Tap the $count landmark floor tiles from this new angle")
+        }
+    }
+
+    fun handleTap(tap: Offset) {
+        val state = uiState.value
+        if (state.phase != RoomPhase.RECALL || isPaused) return
+        val tile = IsometricProjection.pickFloorTile(tap, state.gridSize, currentYawRad, lastScale, lastOrigin) ?: return
+        val nextSel = if (tile in state.selectedTiles) state.selectedTiles - tile else state.selectedTiles + tile
+        sensory.haptics.rhythmPulse()
+        uiState.value = state.copy(selectedTiles = nextSel)
+
+        if (nextSel.size == state.targetTiles.size) {
+            val hits = nextSel.count { it in state.targetTiles }
+            val perfect = hits == state.targetTiles.size
+            val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - recallStartMs, baselineLatencyMs)
+            if (perfect) sensory.onHit() else sensory.onError()
+            staircase.recordTrial(perfect)
+            trials.add(TrialEvent(isCorrect = perfect, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
+            uiState.value = uiState.value.copy(phase = RoomPhase.FEEDBACK, selectedTiles = nextSel)
+            updateHud(if (perfect) "Allocentric lock!" else "Got $hits / ${state.targetTiles.size} after ${state.rotationDeltaDeg}° turn")
+            job?.cancel()
+            job = scope.launch {
+                delay(1200L)
+                nextRound()
+            }
+        }
+    }
+
+    private fun updateHud(hint: String) {
+        _hudState.value = GameHudState(
+            progressLabel = "Chamber $currentRound / $totalRounds",
+            progressFraction = (currentRound - 1).coerceAtLeast(0).toFloat() / totalRounds.toFloat(),
+            currentTier = staircase.currentTier,
+            accuracyPercent = (staircase.overallAccuracy * 100f).roundToInt(),
+            statusHint = hint,
+        )
+    }
+
+    private fun finishSession() {
+        _summary.value = GameSummary(
+            gameId = GameId.ROOM_RECALL_3D,
+            modeLabel = "Rotating 2.5D Chamber",
+            accuracy = staircase.overallAccuracy,
+            medianRtMs = TelemetryCalculator.medianReactionTimeMs(trials),
+            endTier = staircase.currentTier,
+            trials = trials.toList(),
+            customMetricLabel = "Allocentric Accuracy",
+            customMetricValue = "${(staircase.overallAccuracy * 100f).roundToInt()}%",
+        )
+    }
+}
+
+class RoomRecall3DPlugin @Inject constructor() : BrainGamePlugin {
+    override val id = GameId.ROOM_RECALL_3D
+    override val title = "Room Recall 3D"
+    override val category = CognitiveCategory.MEMORY
+    override val accentColor = MindyColors.MemoryAmber
+    override val instructionSummary =
+        "Study the amber landmarks inside the 2.5D isometric blueprint room. Then the chamber rotates 90°–180° — tap where each landmark sits from the new viewpoint!"
+    override val modes = listOf(
+        GameModeOption("isometric", "Allocentric 2.5D", "Rotating wireframe chamber built natively on Compose Canvas."),
+    )
+
+    @Composable
+    override fun CardPreviewGlyph(modifier: Modifier) {
+        Canvas(modifier = modifier) {
+            val scale = size.minDimension * 0.28f
+            val origin = Offset(size.width / 2f, size.height * 0.62f)
+            val yaw = 0.65f
+            val corners = listOf(-1f to -1f, 1f to -1f, 1f to 1f, -1f to 1f).map { (x, z) ->
+                IsometricProjection.project(x, 0f, z, yaw, scale, origin)
+            }
+            val path = Path().apply {
+                moveTo(corners[0].x, corners[0].y)
+                corners.drop(1).forEach { lineTo(it.x, it.y) }
+                close()
+            }
+            drawPath(path, MindyColors.MemoryAmber, style = Stroke(2.dp.toPx()))
+            drawCircle(MindyColors.MemoryAmber, 4.dp.toPx(), IsometricProjection.project(0f, 0.35f, 0f, yaw, scale, origin))
+        }
+    }
+
+    override fun createController(
+        modeId: String,
+        initialTier: Int,
+        staircase: AdaptiveStaircase,
+        sensory: SensoryBridge,
+        baselineLatencyMs: Long,
+    ): GameController = RoomRecall3DController(staircase, sensory, baselineLatencyMs)
+
+    @Composable
+    override fun GameViewport(controller: GameController, modifier: Modifier) {
+        val ctrl = controller as RoomRecall3DController
+        val state by ctrl.uiState.collectAsState()
+        val animatedYawDeg by animateFloatAsState(
+            targetValue = state.targetYawDeg,
+            animationSpec = spring(dampingRatio = 0.82f, stiffness = 95f),
+            label = "roomYaw",
+        )
+        val yawRad = (animatedYawDeg * PI / 180.0).toFloat()
+
+        Column(
+            modifier = modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            ObsidianCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                cornerRadius = 22.dp,
+                borderColor = MindyColors.MetallicSilver.copy(alpha = 0.35f),
+            ) {
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(8.dp)
+                        .pointerInput(ctrl) { detectTapGestures { ctrl.handleTap(it) } },
+                ) {
+                    val scale = size.minDimension / (state.gridSize * 1.48f)
+                    val origin = Offset(size.width / 2f, size.height * 0.56f)
+                    ctrl.updateTransform(scale, origin, yawRad)
+
+                    // Draw isometric floor tiles
+                    for (r in 0 until state.gridSize) {
+                        for (c in 0 until state.gridSize) {
+                            val tile = c to r
+                            val isTarget = tile in state.targetTiles
+                            val isSel = tile in state.selectedTiles
+                            val poly = IsometricProjection.floorTilePolygon(c, r, state.gridSize, yawRad, scale, origin)
+                            val path = Path().apply {
+                                moveTo(poly[0].x, poly[0].y)
+                                poly.drop(1).forEach { lineTo(it.x, it.y) }
+                                close()
+                            }
+                            val fill = when (state.phase) {
+                                RoomPhase.STUDY -> if (isTarget) MindyColors.HyperAmber.copy(alpha = 0.28f) else MindyColors.AbyssalDeep
+                                RoomPhase.ROTATE -> MindyColors.AbyssalDeep
+                                RoomPhase.RECALL -> if (isSel) MindyColors.HyperAmber.copy(alpha = 0.38f) else MindyColors.AbyssalDeep
+                                RoomPhase.FEEDBACK -> when {
+                                    isTarget && isSel -> MindyColors.LogicEmerald.copy(alpha = 0.42f)
+                                    isTarget -> MindyColors.HyperAmber.copy(alpha = 0.34f)
+                                    isSel -> MindyColors.SignalCoral.copy(alpha = 0.4f)
+                                    else -> MindyColors.AbyssalDeep
+                                }
+                            }
+                            val stroke = when {
+                                state.phase == RoomPhase.STUDY && isTarget -> MindyColors.HyperGold
+                                state.phase == RoomPhase.RECALL && isSel -> MindyColors.HyperGold
+                                state.phase == RoomPhase.FEEDBACK && isTarget -> MindyColors.LogicEmerald
+                                else -> MindyColors.MetallicSilver.copy(alpha = 0.25f)
+                            }
+                            drawPath(path, fill)
+                            drawPath(path, stroke, style = Stroke(1.6.dp.toPx()))
+
+                            // Floating 2.5D landmark beacon during STUDY / FEEDBACK
+                            if ((state.phase == RoomPhase.STUDY || state.phase == RoomPhase.FEEDBACK) && isTarget) {
+                                val base = IsometricProjection.floorTileCenter(c, r, state.gridSize, yawRad, scale, origin, y = 0.05f)
+                                val top = IsometricProjection.floorTileCenter(c, r, state.gridSize, yawRad, scale, origin, y = 0.52f)
+                                val pinColor = if (state.phase == RoomPhase.FEEDBACK && isSel) MindyColors.LogicEmerald else MindyColors.HyperGold
+                                drawLine(pinColor.copy(alpha = 0.72f), base, top, 2.5.dp.toPx())
+                                drawCircle(pinColor.copy(alpha = 0.26f), 14.dp.toPx(), top)
+                                drawCircle(pinColor, 7.dp.toPx(), top)
+                            }
+                        }
+                    }
+
+                    // Draw front/north wall orientation landmark so player can track rotation!
+                    val half = state.gridSize / 2f
+                    val nw = IsometricProjection.project(-half, 0f, -half, yawRad, scale, origin)
+                    val ne = IsometricProjection.project(half, 0f, -half, yawRad, scale, origin)
+                    val nwTop = IsometricProjection.project(-half, 0.7f, -half, yawRad, scale, origin)
+                    val neTop = IsometricProjection.project(half, 0.7f, -half, yawRad, scale, origin)
+                    val wallPath = Path().apply {
+                        moveTo(nw.x, nw.y)
+                        lineTo(nwTop.x, nwTop.y)
+                        lineTo(neTop.x, neTop.y)
+                        lineTo(ne.x, ne.y)
+                    }
+                    drawPath(wallPath, MindyColors.SpeedCyan.copy(alpha = 0.72f), style = Stroke(2.dp.toPx()))
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            EllipticalContactShadow(width = 250.dp, height = 24.dp)
+        }
+    }
+}

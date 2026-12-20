@@ -1,0 +1,327 @@
+package com.evertrail.mindy.games.focus
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.unit.dp
+import com.evertrail.mindy.core.designsystem.EllipticalContactShadow
+import com.evertrail.mindy.core.designsystem.MachinedTouchPad
+import com.evertrail.mindy.core.designsystem.MindyColors
+import com.evertrail.mindy.core.designsystem.MindyPrimaryButton
+import com.evertrail.mindy.core.designsystem.ObsidianCard
+import com.evertrail.mindy.core.neuro.AdaptiveStaircase
+import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.GameId
+import com.evertrail.mindy.core.neuro.TelemetryCalculator
+import com.evertrail.mindy.core.neuro.TrialEvent
+import com.evertrail.mindy.core.sensory.SensoryBridge
+import com.evertrail.mindy.engine.gamehost.BrainGamePlugin
+import com.evertrail.mindy.engine.gamehost.GameController
+import com.evertrail.mindy.engine.gamehost.GameHudState
+import com.evertrail.mindy.engine.gamehost.GameModeOption
+import com.evertrail.mindy.engine.gamehost.GameSummary
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+import kotlin.math.PI
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.random.Random
+
+private data class GlitchUiState(
+    val gridCols: Int = 3,
+    val gridRows: Int = 3,
+    val glitchIndex: Int? = null, // null == Clean-Sweep board!
+    val timeSec: Float = 0f,
+    val phaseOffsetRad: Float = 1.6f,
+    val selectedIndex: Int? = null,
+    val lastCorrect: Boolean? = null,
+    val isLocked: Boolean = false,
+)
+
+private class GlitchSenseController(
+    private val staircase: AdaptiveStaircase,
+    private val sensory: SensoryBridge,
+    private val baselineLatencyMs: Long,
+) : GameController {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val totalBoards = 12
+    private var currentBoard = 0
+    private var boardStartMs = 0L
+    private var isPaused = false
+    private var hits = 0
+    private var falseAlarms = 0
+    private val trials = mutableListOf<TrialEvent>()
+
+    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier))
+    override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
+
+    private val _summary = MutableStateFlow<GameSummary?>(null)
+    override val summary: StateFlow<GameSummary?> = _summary.asStateFlow()
+
+    val uiState = MutableStateFlow(GlitchUiState())
+
+    override fun start() {
+        currentBoard = 0
+        hits = 0
+        falseAlarms = 0
+        trials.clear()
+        nextBoard()
+    }
+
+    override fun pause() { isPaused = true }
+    override fun resume() {
+        isPaused = false
+        boardStartMs = System.currentTimeMillis()
+    }
+    override fun stop() { scope.cancel() }
+
+    fun stepFrame(dtSec: Float) {
+        if (isPaused) return
+        uiState.value = uiState.value.copy(timeSec = uiState.value.timeSec + dtSec.coerceIn(0f, 0.05f))
+    }
+
+    private fun nextBoard() {
+        if (currentBoard >= totalBoards) {
+            finishSession()
+            return
+        }
+        currentBoard++
+        val rows = if (staircase.currentTier >= 4) 4 else 3
+        val totalCells = 3 * rows
+        val isClean = currentBoard > 1 && Random.nextFloat() < 0.22f
+        val glitch = if (isClean) null else Random.nextInt(totalCells)
+        val offsetRad = (1.9f - staircase.difficultyFactor * 0.9f).coerceIn(0.85f, 1.9f)
+
+        boardStartMs = System.currentTimeMillis()
+        uiState.value = GlitchUiState(
+            gridCols = 3,
+            gridRows = rows,
+            glitchIndex = glitch,
+            timeSec = uiState.value.timeSec,
+            phaseOffsetRad = offsetRad,
+        )
+        updateHud("Tap the out-of-phase waveform — or ALL CLEAR")
+    }
+
+    fun selectCell(index: Int) {
+        val state = uiState.value
+        if (state.isLocked || isPaused) return
+        val correct = state.glitchIndex == index
+        if (!correct && state.glitchIndex == null) falseAlarms++
+        if (correct) hits++
+        recordOutcome(correct, selected = index)
+    }
+
+    fun selectAllClear() {
+        val state = uiState.value
+        if (state.isLocked || isPaused) return
+        val correct = state.glitchIndex == null
+        if (correct) hits++
+        recordOutcome(correct, selected = -1)
+    }
+
+    private fun recordOutcome(correct: Boolean, selected: Int) {
+        val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - boardStartMs, baselineLatencyMs)
+        if (correct) sensory.onHit() else sensory.onError()
+        staircase.recordTrial(correct)
+        trials.add(
+            TrialEvent(
+                isCorrect = correct,
+                reactionTimeMs = rt,
+                isLureTrial = uiState.value.glitchIndex == null,
+                difficultyTier = staircase.currentTier,
+            )
+        )
+        uiState.value = uiState.value.copy(selectedIndex = selected, lastCorrect = correct, isLocked = true)
+        updateHud(
+            when {
+                correct && uiState.value.glitchIndex == null -> "Clean sweep confirmed!"
+                correct -> "Glitch isolated!"
+                uiState.value.glitchIndex == null -> "False alarm — board was clean"
+                else -> "Missed the phase glitch"
+            }
+        )
+        scope.launch {
+            delay(750L)
+            nextBoard()
+        }
+    }
+
+    private fun updateHud(hint: String) {
+        _hudState.value = GameHudState(
+            progressLabel = "Sweep $currentBoard / $totalBoards",
+            progressFraction = (currentBoard - 1).coerceAtLeast(0).toFloat() / totalBoards.toFloat(),
+            currentTier = staircase.currentTier,
+            accuracyPercent = (staircase.overallAccuracy * 100f).roundToInt(),
+            statusHint = hint,
+        )
+    }
+
+    private fun finishSession() {
+        _summary.value = GameSummary(
+            gameId = GameId.GLITCH_SENSE,
+            modeLabel = "Telemetry d' Console",
+            accuracy = staircase.overallAccuracy,
+            medianRtMs = TelemetryCalculator.medianReactionTimeMs(trials),
+            endTier = staircase.currentTier,
+            trials = trials.toList(),
+            customMetricLabel = "False Alarms",
+            customMetricValue = "$falseAlarms",
+        )
+    }
+}
+
+class GlitchSensePlugin @Inject constructor() : BrainGamePlugin {
+    override val id = GameId.GLITCH_SENSE
+    override val title = "Glitch Sense"
+    override val category = CognitiveCategory.FOCUS
+    override val accentColor = MindyColors.FocusViolet
+    override val instructionSummary =
+        "Every live telemetry waveform oscillates in exact phase — except one subtle glitch. Tap it fast, or tap ALL CLEAR on clean sweeps."
+    override val modes = listOf(
+        GameModeOption("dprime", "d' Telemetry Matrix", "80% phase glitch boards, 20% Clean-Sweep false-alarm checks."),
+    )
+
+    @Composable
+    override fun CardPreviewGlyph(modifier: Modifier) {
+        Canvas(modifier = modifier) {
+            val midY = size.height / 2f
+            for (i in 0 until 14) {
+                val x1 = size.width * (i / 14f)
+                val x2 = size.width * ((i + 1) / 14f)
+                val y1 = midY + sin(i * 0.6f) * size.height * 0.25f
+                val y2 = midY + sin((i + 1) * 0.6f) * size.height * 0.25f
+                val col = if (i in 6..8) MindyColors.SignalCoral else MindyColors.FocusViolet
+                drawLine(col, Offset(x1, y1), Offset(x2, y2), 2.5.dp.toPx(), cap = StrokeCap.Round)
+            }
+        }
+    }
+
+    override fun createController(
+        modeId: String,
+        initialTier: Int,
+        staircase: AdaptiveStaircase,
+        sensory: SensoryBridge,
+        baselineLatencyMs: Long,
+    ): GameController = GlitchSenseController(staircase, sensory, baselineLatencyMs)
+
+    @Composable
+    override fun GameViewport(controller: GameController, modifier: Modifier) {
+        val ctrl = controller as GlitchSenseController
+        val state by ctrl.uiState.collectAsState()
+
+        LaunchedEffect(ctrl) {
+            var last = 0L
+            while (true) {
+                withFrameNanos { nanos ->
+                    if (last != 0L) ctrl.stepFrame((nanos - last) / 1_000_000_000f)
+                    last = nanos
+                }
+            }
+        }
+
+        Column(
+            modifier = modifier
+                .fillMaxSize()
+                .padding(horizontal = 18.dp, vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            ObsidianCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                cornerRadius = 22.dp,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
+                ) {
+                    val cellHeight = if (state.gridRows >= 4) 86.dp else 102.dp
+                    for (r in 0 until state.gridRows) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            for (c in 0 until state.gridCols) {
+                                val idx = r * state.gridCols + c
+                                val isGlitch = state.glitchIndex == idx
+                                val isPicked = state.selectedIndex == idx
+                                val isRevealed = state.isLocked && (isGlitch || isPicked)
+                                val padAccent = when {
+                                    state.isLocked && isGlitch -> MindyColors.LogicEmerald
+                                    state.isLocked && isPicked && !isGlitch -> MindyColors.SignalCoral
+                                    else -> MindyColors.MetallicSilver.copy(alpha = 0.45f)
+                                }
+                                MachinedTouchPad(
+                                    accentColor = padAccent,
+                                    onClick = { ctrl.selectCell(idx) },
+                                    modifier = Modifier.weight(1f),
+                                    height = cellHeight,
+                                    active = isRevealed,
+                                    cornerRadius = 16.dp,
+                                ) {
+                                    Canvas(modifier = Modifier.fillMaxSize().padding(10.dp)) {
+                                        val midY = size.height / 2f
+                                        val phase = if (isGlitch) state.phaseOffsetRad else 0f
+                                        val segs = 14
+                                        for (i in 0 until segs) {
+                                            val t1 = i.toFloat() / segs
+                                            val t2 = (i + 1).toFloat() / segs
+                                            val y1 = midY + sin((t1 * 2f * PI + state.timeSec * 4.5f + phase).toDouble()).toFloat() * (size.height * 0.34f)
+                                            val y2 = midY + sin((t2 * 2f * PI + state.timeSec * 4.5f + phase).toDouble()).toFloat() * (size.height * 0.34f)
+                                            val waveColor = if (state.isLocked && isGlitch) MindyColors.SignalCoral else MindyColors.FocusViolet
+                                            drawLine(
+                                                color = waveColor,
+                                                start = Offset(size.width * t1, y1),
+                                                end = Offset(size.width * t2, y2),
+                                                strokeWidth = 2.5.dp.toPx(),
+                                                cap = StrokeCap.Round,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            EllipticalContactShadow(width = 220.dp, height = 22.dp)
+            Spacer(Modifier.height(10.dp))
+            MindyPrimaryButton(
+                text = "ALL CLEAR (NO GLITCH)",
+                accentColor = MindyColors.FocusViolet,
+                useHyperAmberGradient = true,
+                height = 52.dp,
+                enabled = !state.isLocked,
+                onClick = { ctrl.selectAllClear() },
+            )
+        }
+    }
+}

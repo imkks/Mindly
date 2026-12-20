@@ -1,0 +1,327 @@
+package com.evertrail.mindy.games.speed
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import com.evertrail.mindy.core.designsystem.EllipticalContactShadow
+import com.evertrail.mindy.core.designsystem.MachinedTouchPad
+import com.evertrail.mindy.core.designsystem.MindyColors
+import com.evertrail.mindy.core.designsystem.ObsidianCard
+import com.evertrail.mindy.core.neuro.AdaptiveStaircase
+import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.GameId
+import com.evertrail.mindy.core.neuro.TelemetryCalculator
+import com.evertrail.mindy.core.neuro.TrialEvent
+import com.evertrail.mindy.core.sensory.SensoryBridge
+import com.evertrail.mindy.engine.gamehost.BrainGamePlugin
+import com.evertrail.mindy.engine.gamehost.GameController
+import com.evertrail.mindy.engine.gamehost.GameHudState
+import com.evertrail.mindy.engine.gamehost.GameModeOption
+import com.evertrail.mindy.engine.gamehost.GameSummary
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+import kotlin.math.roundToInt
+
+private enum class FlashPhase { WAIT, FLASH, RECALL, FEEDBACK }
+
+private data class FlashTapUiState(
+    val phase: FlashPhase = FlashPhase.WAIT,
+    val targets: Set<Int> = emptySet(),
+    val selected: Set<Int> = emptySet(),
+    val exposureMs: Long = 320L,
+)
+
+private class FlashTapController(
+    private val staircase: AdaptiveStaircase,
+    private val sensory: SensoryBridge,
+    private val baselineLatencyMs: Long,
+) : GameController {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val totalTrials = 10
+    private var currentTrial = 0
+    private var isPaused = false
+    private var job: Job? = null
+    private var recallStartMs = 0L
+    private var maxFlashSpan = 0
+    private val trials = mutableListOf<TrialEvent>()
+
+    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier))
+    override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
+
+    private val _summary = MutableStateFlow<GameSummary?>(null)
+    override val summary: StateFlow<GameSummary?> = _summary.asStateFlow()
+
+    val uiState = MutableStateFlow(FlashTapUiState())
+
+    override fun start() {
+        currentTrial = 0
+        trials.clear()
+        maxFlashSpan = 0
+        nextTrial()
+    }
+
+    override fun pause() {
+        isPaused = true
+        job?.cancel()
+    }
+
+    override fun resume() {
+        if (!isPaused) return
+        isPaused = false
+        if (uiState.value.phase != FlashPhase.RECALL) nextTrial()
+    }
+
+    override fun stop() {
+        job?.cancel()
+        scope.cancel()
+    }
+
+    private fun nextTrial() {
+        if (isPaused) return
+        if (currentTrial >= totalTrials) {
+            finishSession()
+            return
+        }
+        currentTrial++
+        val count = (2 + (staircase.currentTier + 1) / 2).coerceIn(2, 6)
+        val exposure = (340L - (staircase.currentTier - 1) * 28L).coerceIn(90L, 340L)
+        val targets = (0 until 16).shuffled().take(count).toSet()
+
+        uiState.value = FlashTapUiState(phase = FlashPhase.WAIT, targets = targets, exposureMs = exposure)
+        updateHud("Focus — $count targets flashing soon")
+
+        job?.cancel()
+        job = scope.launch {
+            delay(500L)
+            uiState.value = uiState.value.copy(phase = FlashPhase.FLASH)
+            sensory.haptics.rhythmPulse()
+            delay(exposure)
+            recallStartMs = System.currentTimeMillis()
+            uiState.value = uiState.value.copy(phase = FlashPhase.RECALL)
+            updateHud("Tap all $count flashed tiles (${exposure} ms)")
+        }
+    }
+
+    fun tapCell(index: Int) {
+        val state = uiState.value
+        if (state.phase != FlashPhase.RECALL || isPaused || index in state.selected) return
+        val nextSelected = state.selected + index
+        sensory.haptics.hit()
+        uiState.value = state.copy(selected = nextSelected)
+
+        if (index !in state.targets || nextSelected.size == state.targets.size) {
+            val correct = nextSelected == state.targets
+            val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - recallStartMs, baselineLatencyMs)
+            if (correct) {
+                sensory.onHit()
+                if (state.targets.size > maxFlashSpan) maxFlashSpan = state.targets.size
+            } else {
+                sensory.onError()
+            }
+            staircase.recordTrial(correct)
+            trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
+            uiState.value = uiState.value.copy(phase = FlashPhase.FEEDBACK, selected = nextSelected)
+            updateHud(if (correct) "Crisp snapshot!" else "Missed target location")
+            job?.cancel()
+            job = scope.launch {
+                delay(700L)
+                nextTrial()
+            }
+        }
+    }
+
+    private fun updateHud(hint: String) {
+        _hudState.value = GameHudState(
+            progressLabel = "Flash $currentTrial / $totalTrials",
+            progressFraction = (currentTrial - 1).coerceAtLeast(0).toFloat() / totalTrials.toFloat(),
+            currentTier = staircase.currentTier,
+            accuracyPercent = (staircase.overallAccuracy * 100f).roundToInt(),
+            statusHint = hint,
+        )
+    }
+
+    private fun finishSession() {
+        _summary.value = GameSummary(
+            gameId = GameId.FLASH_TAP,
+            modeLabel = "Iconic Snapshot",
+            accuracy = staircase.overallAccuracy,
+            medianRtMs = TelemetryCalculator.medianReactionTimeMs(trials),
+            endTier = staircase.currentTier,
+            trials = trials.toList(),
+            customMetricLabel = "Max Flash Span",
+            customMetricValue = if (maxFlashSpan > 0) "$maxFlashSpan tiles" else "—",
+        )
+    }
+}
+
+class FlashTapPlugin @Inject constructor() : BrainGamePlugin {
+    override val id = GameId.FLASH_TAP
+    override val title = "Flash Tap"
+    override val category = CognitiveCategory.SPEED
+    override val accentColor = MindyColors.SpeedCyan
+    override val instructionSummary =
+        "Cyan targets briefly flash across the 4×4 obsidian grid. Hold the silhouette in iconic memory and tap every flashed tile as quickly as possible."
+    override val modes = listOf(
+        GameModeOption("standard", "Iconic Snapshot", "Adaptive exposure (340 ms → 90 ms) and target count."),
+    )
+
+    @Composable
+    override fun CardPreviewGlyph(modifier: Modifier) {
+        Canvas(modifier = modifier) {
+            val gap = 3.dp.toPx()
+            val cell = (size.minDimension - gap * 3f) / 4f
+            val lit = setOf(1, 6, 10, 14)
+            for (r in 0..3) {
+                for (c in 0..3) {
+                    val idx = r * 4 + c
+                    drawRoundRect(
+                        color = if (idx in lit) MindyColors.SpeedCyan else MindyColors.SurfaceElevated,
+                        topLeft = Offset(c * (cell + gap), r * (cell + gap)),
+                        size = Size(cell, cell),
+                        cornerRadius = CornerRadius(3.dp.toPx()),
+                    )
+                }
+            }
+        }
+    }
+
+    override fun createController(
+        modeId: String,
+        initialTier: Int,
+        staircase: AdaptiveStaircase,
+        sensory: SensoryBridge,
+        baselineLatencyMs: Long,
+    ): GameController = FlashTapController(staircase, sensory, baselineLatencyMs)
+
+    @Composable
+    override fun GameViewport(controller: GameController, modifier: Modifier) {
+        val ctrl = controller as FlashTapController
+        val state by ctrl.uiState.collectAsState()
+
+        Column(
+            modifier = modifier
+                .fillMaxSize()
+                .padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            ObsidianCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1f),
+                cornerRadius = 22.dp,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    for (row in 0..3) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            for (col in 0..3) {
+                                val idx = row * 4 + col
+                                val isTarget = idx in state.targets
+                                val isSelected = idx in state.selected
+                                val isFlashedTarget = state.phase == FlashPhase.FLASH && isTarget
+                                val isRecalledSelected = state.phase == FlashPhase.RECALL && isSelected
+                                val isFeedbackHit = state.phase == FlashPhase.FEEDBACK && isTarget && isSelected
+                                val isFeedbackMissed = state.phase == FlashPhase.FEEDBACK && isTarget && !isSelected
+                                val isFeedbackWrong = state.phase == FlashPhase.FEEDBACK && !isTarget && isSelected
+                                val isActive = isFlashedTarget || isRecalledSelected || isFeedbackHit || isFeedbackMissed || isFeedbackWrong
+
+                                val accent = when {
+                                    isFlashedTarget -> MindyColors.SpeedCyan
+                                    isRecalledSelected -> MindyColors.SpeedCyan
+                                    isFeedbackHit -> MindyColors.LogicEmerald
+                                    isFeedbackMissed -> MindyColors.HyperAmber
+                                    isFeedbackWrong -> MindyColors.SignalCoral
+                                    else -> MindyColors.MetallicSilver.copy(alpha = 0.28f)
+                                }
+
+                                val fillBrush = when {
+                                    isFlashedTarget -> Brush.radialGradient(
+                                        listOf(MindyColors.HyperGold.copy(alpha = 0.85f), MindyColors.SpeedCyan),
+                                    )
+                                    isRecalledSelected -> Brush.verticalGradient(
+                                        listOf(MindyColors.SpeedCyan.copy(alpha = 0.88f), MindyColors.SpeedCyan.copy(alpha = 0.56f)),
+                                    )
+                                    isFeedbackHit -> Brush.verticalGradient(
+                                        listOf(MindyColors.LogicEmerald, MindyColors.LogicEmerald.copy(alpha = 0.65f)),
+                                    )
+                                    isFeedbackMissed -> Brush.verticalGradient(
+                                        listOf(MindyColors.HyperAmber.copy(alpha = 0.90f), MindyColors.HyperAmber.copy(alpha = 0.55f)),
+                                    )
+                                    isFeedbackWrong -> Brush.verticalGradient(
+                                        listOf(MindyColors.SignalCoral, MindyColors.SignalCoral.copy(alpha = 0.65f)),
+                                    )
+                                    else -> Brush.verticalGradient(
+                                        listOf(Color.Transparent, Color.Transparent),
+                                    )
+                                }
+
+                                MachinedTouchPad(
+                                    accentColor = accent,
+                                    onClick = {
+                                        if (state.phase == FlashPhase.RECALL) {
+                                            ctrl.tapCell(idx)
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxSize(),
+                                    height = 64.dp,
+                                    active = isActive,
+                                    enabled = true,
+                                    cornerRadius = 16.dp,
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(fillBrush),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            EllipticalContactShadow(width = 240.dp, height = 24.dp)
+        }
+    }
+}

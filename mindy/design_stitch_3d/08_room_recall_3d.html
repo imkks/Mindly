@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Mindy — Room Recall 3D (Spatial 2.5D Chamber)</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Plus+Jakarta+Sans:wght@600;700;800&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "inverse-surface": "#d7e3fc",
+            "on-error-container": "#ffdad6",
+            "on-surface": "#d7e3fc",
+            "tertiary-fixed": "#e3e2e2",
+            "error": "#ffb4ab",
+            "surface-bright": "#2e394d",
+            "on-primary": "#472a00",
+            "primary": "#ffc174",
+            "primary-container": "#f59e0b",
+            "surface-container-lowest": "#030e20",
+            "on-tertiary": "#2f3131",
+            "inverse-primary": "#855300",
+            "secondary-fixed": "#a2eeff",
+            "on-background": "#d7e3fc",
+            "on-tertiary-container": "#434444",
+            "surface": "#071325",
+            "on-tertiary-fixed": "#1a1c1c",
+            "on-secondary-fixed": "#001f25",
+            "on-surface-variant": "#d8c3ad",
+            "surface-container-high": "#1f2a3d",
+            "surface-container-highest": "#2a3548",
+            "tertiary": "#cdcccc",
+            "on-secondary": "#00363e",
+            "on-error": "#690005",
+            "on-secondary-fixed-variant": "#004e5a",
+            "surface-variant": "#2a3548",
+            "surface-dim": "#071325",
+            "on-primary-fixed-variant": "#653e00",
+            "secondary-container": "#00cbe6",
+            "outline": "#a08e7a",
+            "primary-fixed": "#ffddb8",
+            "on-primary-container": "#613b00",
+            "secondary-fixed-dim": "#2fd9f4",
+            "primary-fixed-dim": "#ffb95f",
+            "surface-tint": "#ffb95f",
+            "inverse-on-surface": "#253144",
+            "tertiary-fixed-dim": "#c6c6c6",
+            "surface-container": "#142032",
+            "secondary": "#5de6ff",
+            "background": "#071325",
+            "on-tertiary-fixed-variant": "#464747",
+            "outline-variant": "#534434",
+            "surface-container-low": "#101c2e",
+            "on-secondary-container": "#00515d",
+            "on-primary-fixed": "#2a1700",
+            "error-container": "#93000a",
+            "tertiary-container": "#b1b1b1"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "margin": "1.25rem",
+            "gutter": "1rem",
+            "space-xs": "0.25rem",
+            "space-md": "1rem",
+            "space-lg": "1.5rem",
+            "space-xl": "2rem",
+            "space-sm": "0.5rem"
+          },
+          "fontFamily": {
+            "headline-sm": ["Plus Jakarta Sans"],
+            "headline-md": ["Plus Jakarta Sans"],
+            "headline-lg": ["Plus Jakarta Sans"],
+            "title-lg": ["Plus Jakarta Sans"],
+            "display-lg-mobile": ["Plus Jakarta Sans"],
+            "body-lg": ["Inter"],
+            "label-lg": ["Inter"],
+            "title-md": ["Inter"],
+            "label-sm": ["Inter"],
+            "body-md": ["Inter"],
+            "display-lg": ["Plus Jakarta Sans"]
+          },
+          "fontSize": {
+            "headline-sm": ["20px", { "lineHeight": "26px", "fontWeight": "600" }],
+            "headline-md": ["24px", { "lineHeight": "30px", "letterSpacing": "-0.01em", "fontWeight": "700" }],
+            "headline-lg": ["28px", { "lineHeight": "34px", "letterSpacing": "-0.01em", "fontWeight": "700" }],
+            "title-lg": ["18px", { "lineHeight": "24px", "fontWeight": "600" }],
+            "display-lg-mobile": ["32px", { "lineHeight": "38px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "body-lg": ["16px", { "lineHeight": "24px", "fontWeight": "400" }],
+            "label-lg": ["14px", { "lineHeight": "18px", "letterSpacing": "0.01em", "fontWeight": "600" }],
+            "title-md": ["16px", { "lineHeight": "22px", "fontWeight": "600" }],
+            "label-sm": ["12px", { "lineHeight": "16px", "letterSpacing": "0.02em", "fontWeight": "500" }],
+            "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "display-lg": ["40px", { "lineHeight": "48px", "letterSpacing": "-0.02em", "fontWeight": "700" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    :root {
+      --abyssal: #0A1628;
+      --navy-top: #16355C;
+      --navy-bottom: #001F3F;
+      --bevel-silver: rgba(192, 192, 192, 0.42);
+      --gold: #FFD700;
+      --amber: #FBBF24;
+      --molten: #EA580C;
+      --cyan: #22D3EE;
+    }
+
+    body {
+      background-color: var(--abyssal);
+      font-family: 'Inter', sans-serif;
+      overflow-x: hidden;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .focus-ring:focus-visible {
+      outline: 2px solid #FFD700;
+      outline-offset: 2px;
+    }
+
+    .machined-plinth {
+      background: linear-gradient(180deg, #16355C 0%, #001F3F 100%);
+      border-top: 1px solid rgba(192, 192, 192, 0.42);
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.8), 0 12px 28px rgba(0, 0, 0, 0.65);
+    }
+
+    .machined-circle-btn {
+      background: linear-gradient(180deg, #16355C 0%, #001F3F 100%);
+      border-top: 1px solid rgba(192, 192, 192, 0.48);
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.85), 0 8px 18px rgba(0, 0, 0, 0.6), inset 0 -2px 4px rgba(0, 0, 0, 0.45);
+      transition: transform 150ms ease, box-shadow 150ms ease;
+    }
+
+    .machined-circle-btn:active {
+      transform: scale(0.94) translateY(1px);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.9), 0 4px 10px rgba(0, 0, 0, 0.55);
+    }
+
+    .tier-pill {
+      background: linear-gradient(180deg, rgba(255, 215, 0, 0.22) 0%, rgba(245, 158, 11, 0.14) 100%);
+      border: 1px solid rgba(255, 215, 0, 0.55);
+      border-top: 1px solid rgba(255, 240, 170, 0.85);
+      box-shadow: 0 0 14px rgba(255, 215, 0, 0.28), 0 2px 6px rgba(0, 0, 0, 0.7);
+    }
+
+    .cta-molten {
+      background: linear-gradient(180deg, #FFD700 0%, #F59E0B 55%, #EA580C 100%);
+      border-top: 1px solid rgba(255, 250, 210, 0.85);
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.85), 0 10px 24px rgba(234, 88, 12, 0.35), inset 0 -2px 4px rgba(120, 40, 0, 0.45);
+      color: #0A1628;
+      transition: transform 150ms ease, box-shadow 150ms ease, filter 150ms ease;
+    }
+
+    .cta-molten:active {
+      transform: scale(0.96) translateY(1px);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.9), 0 4px 12px rgba(234, 88, 12, 0.25);
+    }
+
+    .btn-secondary-machined {
+      background: linear-gradient(180deg, #16355C 0%, #001F3F 100%);
+      border-top: 1px solid rgba(192, 192, 192, 0.5);
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.85), 0 10px 22px rgba(0, 0, 0, 0.65);
+      transition: transform 150ms ease, box-shadow 150ms ease;
+    }
+
+    .btn-secondary-machined:active {
+      transform: scale(0.96) translateY(1px);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.9), 0 4px 10px rgba(0, 0, 0, 0.55);
+    }
+
+    .spatial-grid-floor {
+      background-image:
+        linear-gradient(to right, rgba(34, 211, 238, 0.12) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(34, 211, 238, 0.12) 1px, transparent 1px);
+      background-size: 32px 32px;
+      transform: perspective(650px) rotateX(62deg);
+      transform-origin: center 65%;
+      mask-image: radial-gradient(ellipse 70% 60% at 50% 50%, #000 35%, transparent 100%);
+      -webkit-mask-image: radial-gradient(ellipse 70% 60% at 50% 50%, #000 35%, transparent 100%);
+    }
+
+    .overhead-spotlight {
+      background: radial-gradient(ellipse 65% 55% at 50% 18%, rgba(255, 215, 0, 0.16) 0%, rgba(251, 191, 36, 0.05) 45%, transparent 75%);
+    }
+
+    .chamber-shadow {
+      background: radial-gradient(ellipse 50% 50% at 50% 50%, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 0.55) 55%, transparent 80%);
+      filter: blur(6px);
+    }
+
+    .iso-scene {
+      perspective: 900px;
+    }
+
+    .iso-cube {
+      width: 176px;
+      height: 176px;
+      position: relative;
+      transform-style: preserve-3d;
+      transform: rotateX(-24deg) rotateY(45deg);
+      transition: transform 550ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .iso-face {
+      position: absolute;
+      width: 176px;
+      height: 176px;
+      border: 1px solid rgba(192, 192, 192, 0.45);
+      backface-visibility: visible;
+    }
+
+    .iso-floor {
+      transform: rotateX(90deg) translateZ(-88px);
+      background:
+        linear-gradient(135deg, rgba(22, 53, 92, 0.92) 0%, rgba(0, 31, 63, 0.96) 100%);
+      background-image:
+        linear-gradient(to right, rgba(192, 192, 192, 0.18) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(192, 192, 192, 0.18) 1px, transparent 1px),
+        linear-gradient(135deg, rgba(22, 53, 92, 0.92) 0%, rgba(0, 31, 63, 0.96) 100%);
+      background-size: 44px 44px, 44px 44px, 100% 100%;
+      box-shadow: inset 0 0 24px rgba(0, 0, 0, 0.7);
+    }
+
+    .iso-wall-back {
+      transform: translateZ(-88px);
+      background: linear-gradient(180deg, rgba(22, 53, 92, 0.36) 0%, rgba(0, 31, 63, 0.55) 100%);
+    }
+
+    .iso-wall-left {
+      transform: rotateY(-90deg) translateZ(88px);
+      background: linear-gradient(180deg, rgba(22, 53, 92, 0.28) 0%, rgba(0, 31, 63, 0.48) 100%);
+    }
+
+    .iso-wall-right {
+      transform: rotateY(90deg) translateZ(88px);
+      background: linear-gradient(180deg, rgba(16, 40, 72, 0.16) 0%, rgba(0, 31, 63, 0.26) 100%);
+      border-color: rgba(192, 192, 192, 0.28);
+    }
+
+    .iso-wall-front {
+      transform: translateZ(88px);
+      background: linear-gradient(180deg, rgba(16, 40, 72, 0.12) 0%, rgba(0, 31, 63, 0.2) 100%);
+      border-color: rgba(192, 192, 192, 0.25);
+    }
+
+    .iso-ceiling {
+      transform: rotateX(90deg) translateZ(88px);
+      background: transparent;
+      border-color: rgba(192, 192, 192, 0.32);
+    }
+
+    .corner-node {
+      position: absolute;
+      width: 6px;
+      height: 6px;
+      border-radius: 9999px;
+      background: #E2E8F0;
+      box-shadow: 0 0 6px rgba(192, 192, 192, 0.85);
+    }
+
+    .beacon-amber-orb {
+      width: 22px;
+      height: 22px;
+      border-radius: 9999px;
+      background: radial-gradient(circle at 35% 30%, #FFFBEB 0%, #FFD700 45%, #EA580C 100%);
+      box-shadow: 0 0 18px rgba(255, 215, 0, 0.85), 0 0 34px rgba(245, 158, 11, 0.5);
+    }
+
+    .beacon-halo-amber {
+      width: 44px;
+      height: 44px;
+      border-radius: 9999px;
+      background: radial-gradient(circle, rgba(255, 215, 0, 0.48) 0%, rgba(245, 158, 11, 0.16) 55%, transparent 75%);
+    }
+
+    .beacon-cyan-cube {
+      width: 20px;
+      height: 20px;
+      border-radius: 4px;
+      background: linear-gradient(135deg, #A2EEFF 0%, #22D3EE 55%, #0284C7 100%);
+      border-top: 1px solid rgba(255, 255, 255, 0.8);
+      box-shadow: 0 0 16px rgba(34, 211, 238, 0.8), 0 0 30px rgba(34, 211, 238, 0.4);
+      transform: rotate(45deg);
+    }
+
+    .beacon-halo-cyan {
+      width: 42px;
+      height: 42px;
+      border-radius: 9999px;
+      background: radial-gradient(circle, rgba(34, 211, 238, 0.42) 0%, rgba(34, 211, 238, 0.12) 55%, transparent 75%);
+    }
+
+    @keyframes pulse-target {
+      0%, 100% {
+        transform: scale(1);
+        opacity: 0.75;
+        box-shadow: 0 0 0 0 rgba(255, 215, 0, 0.45);
+      }
+      50% {
+        transform: scale(1.1);
+        opacity: 1;
+        box-shadow: 0 0 14px 4px rgba(255, 215, 0, 0.35);
+      }
+    }
+
+    @keyframes float-chamber {
+      0%, 100% {
+        transform: translate3d(0, 0px, 0);
+      }
+      50% {
+        transform: translate3d(0, -6px, 0);
+      }
+    }
+
+    .animate-target-pulse {
+      animation: pulse-target 2s ease-in-out infinite;
+    }
+
+    .animate-chamber-float {
+      animation: float-chamber 4.5s ease-in-out infinite;
+    }
+
+    .parallax-layer {
+      transition: transform 180ms ease-out;
+      will-change: transform;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .animate-target-pulse,
+      .animate-chamber-float {
+        animation: none !important;
+      }
+      .parallax-layer {
+        transform: translate3d(0, 0, 0) !important;
+        transition: none !important;
+      }
+      .iso-cube {
+        transition: none !important;
+      }
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-surface text-on-surface min-h-screen flex justify-center items-start md:items-center md:py-space-lg">
+<div class="relative w-full max-w-[390px] min-h-screen md:min-h-[844px] bg-surface overflow-hidden flex flex-col justify-between shadow-2xl md:rounded-xl">
+<!-- Parallax Layer 1: Overhead Gold Spotlight -->
+<div class="parallax-layer pointer-events-none absolute inset-0 overhead-spotlight" data-depth="4"></div>
+<!-- Parallax Layer 2: Perspective Spatial Grid Floor -->
+<div class="parallax-layer pointer-events-none absolute inset-x-0 bottom-20 h-72 spatial-grid-floor" data-depth="8"></div>
+<!-- 1. Top 3D Machined HUD -->
+<header class="relative z-20 w-full bg-surface dark:bg-surface shadow-lg dark:shadow-lg">
+<div class="flex justify-between items-center w-full px-margin py-space-sm">
+<button aria-label="Back" class="machined-circle-btn focus-ring w-10 h-10 rounded-full flex items-center justify-center text-on-surface" type="button">
+<span class="material-symbols-outlined text-[20px]">arrow_back</span>
+</button>
+<div class="flex flex-col items-center text-center">
+<h1 class="font-title-lg text-title-lg text-on-surface font-bold tracking-tight">Room Recall 3D</h1>
+<p class="font-label-sm text-label-sm text-primary tabular-nums" id="view-sublabel">View 2 / 4 • Rotated 90°</p>
+</div>
+<div class="flex items-center gap-space-sm">
+<span class="tier-pill px-2.5 py-1 rounded-full font-label-sm text-label-sm font-bold text-primary tabular-nums">T4</span>
+<button aria-label="Pause" class="machined-circle-btn focus-ring w-10 h-10 rounded-full flex items-center justify-center text-on-surface" type="button">
+<span class="material-symbols-outlined text-[20px]">pause</span>
+</button>
+</div>
+</div>
+<!-- Razor-thin glowing gold-amber progress bar at 50% -->
+<div class="w-full h-[3px] bg-surface-container-lowest">
+<div aria-label="Session progress" aria-valuemax="100" aria-valuemin="0" aria-valuenow="50" class="h-full w-1/2 rounded-r-full" role="progressbar" style="background: linear-gradient(90deg, #F59E0B 0%, #FFD700 100%); box-shadow: 0 0 10px rgba(255, 215, 0, 0.75);"></div>
+</div>
+</header>
+<!-- Main Gameplay Content -->
+<main class="relative z-10 flex-1 flex flex-col justify-between px-margin pt-space-md pb-space-lg">
+<!-- 2. 3-Column Machined Telemetry Plinth Strip -->
+<section aria-label="Spatial telemetry" class="machined-plinth rounded-xl py-space-sm px-space-sm grid grid-cols-3 items-center">
+<div class="flex flex-col items-center text-center px-space-xs">
+<span class="font-headline-sm text-headline-sm text-secondary font-bold tabular-nums" id="telemetry-rotation">90°</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant tracking-wider">VIEW ROTATION</span>
+</div>
+<div class="flex flex-col items-center text-center px-space-xs border-x border-outline-variant/40">
+<span class="font-headline-sm text-headline-sm text-primary font-bold tabular-nums">3 / 4</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant tracking-wider">LANDMARKS</span>
+</div>
+<div class="flex flex-col items-center text-center px-space-xs">
+<span class="font-headline-sm text-headline-sm text-on-surface font-bold tabular-nums">88%</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant tracking-wider">ACCURACY</span>
+</div>
+</section>
+<!-- 3. Centerpiece: Floating Isometric 3D Glass-and-Navy Room Chamber -->
+<section aria-label="3D Spatial Chamber" class="relative flex-1 flex flex-col items-center justify-center my-space-md">
+<!-- Parallax Layer 3: Elliptical Contact Shadow -->
+<div class="parallax-layer absolute bottom-6 w-56 h-12 chamber-shadow rounded-full pointer-events-none" data-depth="12"></div>
+<!-- Parallax Layer 4: Floating Isometric 3D Chamber Cube -->
+<div class="parallax-layer animate-chamber-float iso-scene flex items-center justify-center py-6" data-depth="18">
+<div class="iso-cube" id="iso-chamber">
+<!-- Floor with interior grid & 3D landmarks -->
+<div class="iso-face iso-floor">
+<!-- Corner Node Joints -->
+<span class="corner-node -top-1 -left-1"></span>
+<span class="corner-node -top-1 -right-1"></span>
+<span class="corner-node -bottom-1 -left-1"></span>
+<span class="corner-node -bottom-1 -right-1"></span>
+<!-- Landmark 1: Molten Gold-Amber Orb (Top-Left Corner) -->
+<div class="absolute top-3 left-3 flex items-center justify-center" style="transform: translateZ(18px);">
+<div class="beacon-halo-amber absolute"></div>
+<div class="beacon-amber-orb relative"></div>
+</div>
+<!-- Landmark 2: Speed Cyan Anchor Cube (Top-Right Corner) -->
+<div class="absolute top-4 right-4 flex items-center justify-center" style="transform: translateZ(18px);">
+<div class="beacon-halo-cyan absolute"></div>
+<div class="beacon-cyan-cube relative"></div>
+</div>
+<!-- Landmark 3: Molten Gold-Amber Orb (Bottom-Left Corner) -->
+<div class="absolute bottom-3 left-3 flex items-center justify-center" style="transform: translateZ(18px);">
+<div class="beacon-halo-amber absolute"></div>
+<div class="beacon-amber-orb relative"></div>
+</div>
+<!-- Target Corner: Pulsing Dotted Indicator (Bottom-Right Corner) -->
+<button aria-label="Select bottom-right corner" class="focus-ring absolute bottom-2.5 right-2.5 w-10 h-10 rounded-full border-2 border-dashed border-primary flex items-center justify-center animate-target-pulse cursor-pointer bg-primary/10" id="target-corner-btn" style="transform: translateZ(12px);" type="button">
+<span class="w-2.5 h-2.5 rounded-full bg-primary/70 transition-all duration-200" id="target-corner-dot"></span>
+</button>
+</div>
+<!-- Translucent Navy Glass Walls -->
+<div class="iso-face iso-wall-back">
+<span class="corner-node -top-1 -left-1"></span>
+<span class="corner-node -top-1 -right-1"></span>
+</div>
+<div class="iso-face iso-wall-left"></div>
+<div class="iso-face iso-wall-right"></div>
+<div class="iso-face iso-wall-front"></div>
+<div class="iso-face iso-ceiling">
+<span class="corner-node -top-1 -left-1"></span>
+<span class="corner-node -top-1 -right-1"></span>
+<span class="corner-node -bottom-1 -left-1"></span>
+<span class="corner-node -bottom-1 -right-1"></span>
+</div>
+</div>
+</div>
+</section>
+<!-- 4. Calm Prompt Line -->
+<div class="text-center mb-space-md px-space-sm">
+<p class="font-body-md text-body-md text-on-surface/90" id="prompt-text">
+          Tap the corner where the <span class="text-primary font-semibold">Amber Key</span> was anchored
+        </p>
+</div>
+<!-- 5. Bottom Dual 3D Beveled Machined Controls -->
+<div class="grid grid-cols-2 gap-gutter">
+<button class="btn-secondary-machined focus-ring rounded-lg py-3.5 px-space-md flex items-center justify-center gap-space-sm text-on-surface font-label-lg text-label-lg" id="rotate-view-btn" type="button">
+<span class="material-symbols-outlined text-[20px] text-secondary">rotate_right</span>
+<span>ROTATE VIEW</span>
+</button>
+<button class="cta-molten focus-ring rounded-lg py-3.5 px-space-md flex items-center justify-center gap-space-sm font-label-lg text-label-lg font-bold" id="confirm-btn" type="button">
+<span class="material-symbols-outlined text-[20px] font-bold">check</span>
+<span>CONFIRM</span>
+</button>
+</div>
+</main>
+</div>
+<script>
+    (function () {
+      const rotateBtn = document.getElementById('rotate-view-btn');
+      const chamber = document.getElementById('iso-chamber');
+      const telemetryRotation = document.getElementById('telemetry-rotation');
+      const viewSublabel = document.getElementById('view-sublabel');
+      const targetCornerBtn = document.getElementById('target-corner-btn');
+      const targetCornerDot = document.getElementById('target-corner-dot');
+      const promptText = document.getElementById('prompt-text');
+
+      let currentAngle = 90;
+      let viewIndex = 2;
+      let cornerSelected = false;
+
+      rotateBtn.addEventListener('click', () => {
+        currentAngle = (currentAngle + 90) % 360;
+        viewIndex = (viewIndex % 4) + 1;
+        const isoY = 45 + (currentAngle - 90);
+        chamber.style.transform = `rotateX(-24deg) rotateY(${isoY}deg)`;
+        telemetryRotation.textContent = `${currentAngle}°`;
+        viewSublabel.textContent = `View ${viewIndex} / 4 • Rotated ${currentAngle}°`;
+      });
+
+      targetCornerBtn.addEventListener('click', () => {
+        cornerSelected = !cornerSelected;
+        if (cornerSelected) {
+          targetCornerBtn.classList.remove('border-dashed', 'animate-target-pulse', 'bg-primary/10');
+          targetCornerBtn.classList.add('border-solid', 'bg-primary/30');
+          targetCornerDot.classList.remove('w-2.5', 'h-2.5', 'bg-primary/70');
+          targetCornerDot.classList.add('w-5', 'h-5', 'bg-primary');
+          targetCornerDot.style.boxShadow = '0 0 14px rgba(255, 215, 0, 0.9)';
+          promptText.innerHTML = 'Corner anchored. Tap <span class="text-primary font-semibold">CONFIRM</span> to lock in.';
+        } else {
+          targetCornerBtn.classList.add('border-dashed', 'animate-target-pulse', 'bg-primary/10');
+          targetCornerBtn.classList.remove('border-solid', 'bg-primary/30');
+          targetCornerDot.classList.add('w-2.5', 'h-2.5', 'bg-primary/70');
+          targetCornerDot.classList.remove('w-5', 'h-5', 'bg-primary');
+          targetCornerDot.style.boxShadow = 'none';
+          promptText.innerHTML = 'Tap the corner where the <span class="text-primary font-semibold">Amber Key</span> was anchored';
+        }
+      });
+
+      const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (!prefersReducedMotion) {
+        const layers = document.querySelectorAll('.parallax-layer');
+        document.addEventListener('pointermove', (e) => {
+          const x = (e.clientX / window.innerWidth - 0.5) * 2;
+          const y = (e.clientY / window.innerHeight - 0.5) * 2;
+          layers.forEach((layer) => {
+            const depth = parseFloat(layer.getAttribute('data-depth') || '0');
+            const moveX = (-x * depth * 0.45).toFixed(2);
+            const moveY = (-y * depth * 0.45).toFixed(2);
+            if (layer.classList.contains('spatial-grid-floor')) {
+              layer.style.transform = `perspective(650px) rotateX(62deg) translate3d(${moveX}px, ${moveY}px, 0)`;
+            } else {
+              layer.style.transform = `translate3d(${moveX}px, ${moveY}px, 0)`;
+            }
+          });
+        });
+      }
+    })();
+  </script>
+</body></html>

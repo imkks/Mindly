@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Mindy — Pause &amp; Sensory Controls Overlay</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Plus+Jakarta+Sans:wght@600;700;800&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "surface-variant": "#2a3548",
+            "outline-variant": "#534434",
+            "on-secondary": "#00363e",
+            "secondary-container": "#00cbe6",
+            "error-container": "#93000a",
+            "surface-container": "#142032",
+            "tertiary-fixed": "#e3e2e2",
+            "surface-container-low": "#101c2e",
+            "primary-fixed-dim": "#ffb95f",
+            "on-primary": "#472a00",
+            "on-surface-variant": "#d8c3ad",
+            "on-primary-container": "#613b00",
+            "surface-bright": "#2e394d",
+            "inverse-on-surface": "#253144",
+            "surface": "#071325",
+            "on-secondary-fixed-variant": "#004e5a",
+            "primary-fixed": "#ffddb8",
+            "on-error": "#690005",
+            "on-secondary-container": "#00515d",
+            "on-tertiary-fixed-variant": "#464747",
+            "on-tertiary-fixed": "#1a1c1c",
+            "on-background": "#d7e3fc",
+            "tertiary": "#cdcccc",
+            "surface-dim": "#071325",
+            "secondary": "#5de6ff",
+            "surface-container-lowest": "#030e20",
+            "on-secondary-fixed": "#001f25",
+            "tertiary-container": "#b1b1b1",
+            "on-primary-fixed": "#2a1700",
+            "surface-tint": "#ffb95f",
+            "on-tertiary-container": "#434444",
+            "surface-container-highest": "#2a3548",
+            "on-error-container": "#ffdad6",
+            "inverse-primary": "#855300",
+            "primary-container": "#f59e0b",
+            "error": "#ffb4ab",
+            "primary": "#ffc174",
+            "tertiary-fixed-dim": "#c6c6c6",
+            "on-primary-fixed-variant": "#653e00",
+            "background": "#071325",
+            "outline": "#a08e7a",
+            "on-tertiary": "#2f3131",
+            "secondary-fixed": "#a2eeff",
+            "on-surface": "#d7e3fc",
+            "inverse-surface": "#d7e3fc",
+            "secondary-fixed-dim": "#2fd9f4",
+            "surface-container-high": "#1f2a3d"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "gutter": "1rem",
+            "space-lg": "1.5rem",
+            "margin": "1.25rem",
+            "space-md": "1rem",
+            "space-sm": "0.5rem",
+            "space-xl": "2rem",
+            "space-xs": "0.25rem"
+          },
+          "fontFamily": {
+            "body-md": ["Inter"],
+            "display-lg-mobile": ["Plus Jakarta Sans"],
+            "title-lg": ["Plus Jakarta Sans"],
+            "title-md": ["Inter"],
+            "label-lg": ["Inter"],
+            "body-lg": ["Inter"],
+            "label-sm": ["Inter"],
+            "headline-lg": ["Plus Jakarta Sans"],
+            "headline-sm": ["Plus Jakarta Sans"],
+            "display-lg": ["Plus Jakarta Sans"],
+            "headline-md": ["Plus Jakarta Sans"]
+          },
+          "fontSize": {
+            "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "display-lg-mobile": ["32px", { "lineHeight": "38px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "title-lg": ["18px", { "lineHeight": "24px", "fontWeight": "600" }],
+            "title-md": ["16px", { "lineHeight": "22px", "fontWeight": "600" }],
+            "label-lg": ["14px", { "lineHeight": "18px", "letterSpacing": "0.01em", "fontWeight": "600" }],
+            "body-lg": ["16px", { "lineHeight": "24px", "fontWeight": "400" }],
+            "label-sm": ["12px", { "lineHeight": "16px", "letterSpacing": "0.02em", "fontWeight": "500" }],
+            "headline-lg": ["28px", { "lineHeight": "34px", "letterSpacing": "-0.01em", "fontWeight": "700" }],
+            "headline-sm": ["20px", { "lineHeight": "26px", "fontWeight": "600" }],
+            "display-lg": ["40px", { "lineHeight": "48px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "headline-md": ["24px", { "lineHeight": "30px", "letterSpacing": "-0.01em", "fontWeight": "700" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 500, 'GRAD' 0, 'opsz' 24;
+      user-select: none;
+    }
+
+    /* 3D Hyperrealism Machined Modal Plinth */
+    .machined-plinth {
+      background: linear-gradient(180deg, #16355C 0%, #001F3F 52%, #060E1B 100%);
+      border-top: 1px solid rgba(255, 215, 0, 0.55);
+      border-left: 1px solid rgba(192, 192, 192, 0.28);
+      border-right: 1px solid rgba(192, 192, 192, 0.28);
+      border-bottom: 1px solid rgba(192, 192, 192, 0.14);
+      box-shadow:
+        inset 0 1px 1px rgba(255, 255, 255, 0.22),
+        0 2px 6px rgba(0, 0, 0, 0.85),
+        0 20px 44px rgba(0, 0, 0, 0.78);
+    }
+
+    /* Glossy Amber Emblem Tile */
+    .amber-emblem-tile {
+      background: linear-gradient(180deg, rgba(255, 215, 0, 0.22) 0%, rgba(245, 158, 11, 0.14) 60%, rgba(234, 88, 12, 0.18) 100%);
+      border-top: 1px solid rgba(255, 215, 0, 0.65);
+      border-left: 1px solid rgba(255, 215, 0, 0.3);
+      border-right: 1px solid rgba(255, 215, 0, 0.3);
+      border-bottom: 1px solid rgba(234, 88, 12, 0.4);
+      box-shadow:
+        inset 0 1px 2px rgba(255, 255, 255, 0.25),
+        0 6px 16px rgba(245, 158, 11, 0.25),
+        0 2px 6px rgba(0, 0, 0, 0.7);
+    }
+
+    /* Tactile 3D Sensory Toggle Pill */
+    .sensory-pill {
+      background: linear-gradient(180deg, rgba(22, 53, 92, 0.85) 0%, rgba(0, 31, 63, 0.92) 100%);
+      border: 1px solid rgba(192, 192, 192, 0.28);
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.14),
+        0 4px 10px rgba(0, 0, 0, 0.55);
+      transition: transform 150ms ease, box-shadow 150ms ease, border-color 150ms ease, background 150ms ease;
+    }
+
+    .sensory-pill[aria-pressed="true"] {
+      background: linear-gradient(180deg, rgba(245, 158, 11, 0.2) 0%, rgba(22, 53, 92, 0.9) 100%);
+      border: 1px solid #FFD700;
+      box-shadow:
+        inset 0 1px 0 rgba(255, 215, 0, 0.35),
+        0 0 14px rgba(255, 215, 0, 0.18),
+        0 4px 10px rgba(0, 0, 0, 0.6);
+    }
+
+    .sensory-pill:active {
+      transform: translateY(1px) scale(0.97);
+    }
+
+    /* Primary Molten Gold-Amber CTA */
+    .cta-molten-gold {
+      background: linear-gradient(180deg, #FFD700 0%, #F59E0B 52%, #EA580C 100%);
+      border-top: 1px solid rgba(255, 255, 255, 0.65);
+      border-bottom: 1px solid rgba(124, 45, 18, 0.8);
+      box-shadow:
+        inset 0 1px 1px rgba(255, 255, 255, 0.45),
+        0 2px 6px rgba(0, 0, 0, 0.8),
+        0 10px 24px rgba(234, 88, 12, 0.45);
+      transition: transform 150ms ease, box-shadow 150ms ease, filter 150ms ease;
+    }
+
+    .cta-molten-gold:hover {
+      filter: brightness(1.05);
+    }
+
+    .cta-molten-gold:active {
+      transform: translateY(2px) scale(0.98);
+      box-shadow:
+        inset 0 1px 2px rgba(0, 0, 0, 0.25),
+        0 2px 6px rgba(0, 0, 0, 0.85),
+        0 4px 12px rgba(234, 88, 12, 0.35);
+    }
+
+    /* Secondary Machined Navy Glass Pill */
+    .btn-machined-navy {
+      background: linear-gradient(180deg, rgba(22, 53, 92, 0.72) 0%, rgba(6, 14, 27, 0.88) 100%);
+      border: 1px solid rgba(192, 192, 192, 0.45);
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.16),
+        0 4px 12px rgba(0, 0, 0, 0.65);
+      transition: transform 150ms ease, background 150ms ease, border-color 150ms ease;
+    }
+
+    .btn-machined-navy:hover {
+      background: linear-gradient(180deg, rgba(31, 42, 61, 0.85) 0%, rgba(16, 28, 46, 0.95) 100%);
+      border-color: rgba(192, 192, 192, 0.7);
+    }
+
+    .btn-machined-navy:active {
+      transform: translateY(1px) scale(0.98);
+    }
+
+    /* Accessible Focus Ring */
+    .focus-gold:focus-visible {
+      outline: 2px solid #FFD700;
+      outline-offset: 3px;
+    }
+
+    /* Ambient Glow Behind Card */
+    .ambient-gold-glow {
+      background: radial-gradient(circle at 50% 50%, rgba(245, 158, 11, 0.22) 0%, rgba(234, 88, 12, 0.08) 45%, transparent 72%);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .sensory-pill,
+      .cta-molten-gold,
+      .btn-machined-navy {
+        transition: none !important;
+      }
+      .sensory-pill:active,
+      .cta-molten-gold:active,
+      .btn-machined-navy:active {
+        transform: none !important;
+      }
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-surface text-on-surface antialiased min-h-screen flex items-center justify-center p-0 sm:p-space-lg">
+<!-- 390px Mobile Viewport Shell -->
+<div class="relative w-full max-w-[390px] h-[844px] max-h-screen overflow-hidden bg-surface sm:rounded-3xl shadow-2xl border border-surface-variant/40 flex flex-col">
+<!-- Background Layer: Dimmed & Blurred 3D Gameplay Arena -->
+<div aria-hidden="true" class="absolute inset-0 flex flex-col pointer-events-none select-none opacity-45 blur-[3px] scale-[1.02]">
+<!-- Faint TopAppBar -->
+<header class="bg-surface-container-low shadow-lg flex justify-between items-center w-full px-margin py-space-sm">
+<span class="material-symbols-outlined text-primary">arrow_back</span>
+<span class="font-title-lg text-title-lg text-on-surface">Peripheral Pulse</span>
+<span class="font-label-sm text-label-sm text-primary font-bold">TIER 4</span>
+</header>
+<!-- Faint Circular Orb Arena -->
+<div class="flex-1 flex flex-col items-center justify-center relative px-margin">
+<div class="w-64 h-64 rounded-full border border-secondary/30 flex items-center justify-center relative">
+<div class="w-44 h-44 rounded-full border border-primary/25 flex items-center justify-center">
+<div class="w-12 h-12 rounded-full bg-secondary/40 shadow-lg"></div>
+</div>
+<div class="absolute top-6 right-8 w-5 h-5 rounded-full bg-primary-container/60"></div>
+<div class="absolute bottom-10 left-7 w-4 h-4 rounded-full bg-secondary/50"></div>
+</div>
+<div class="mt-space-xl flex gap-space-md font-label-lg text-label-lg text-secondary tabular-nums">
+<span>00:42.18</span>
+<span class="text-on-surface-variant">|</span>
+<span>94% ACC</span>
+</div>
+</div>
+</div>
+<!-- Frosted Dark Scrim -->
+<div class="absolute inset-0 bg-surface-container-lowest/75 backdrop-blur-md flex items-center justify-center px-margin">
+<!-- Ambient Amber-Gold Radial Glow Behind Modal -->
+<div aria-hidden="true" class="absolute w-[340px] h-[340px] ambient-gold-glow pointer-events-none"></div>
+<!-- Centered Floating 3D Machined Modal Plinth Card -->
+<main aria-describedby="pause-modal-subtitle" aria-labelledby="pause-modal-title" aria-modal="true" class="relative w-full max-w-[330px] rounded-3xl machined-plinth p-space-lg flex flex-col items-center text-center" role="dialog">
+<!-- 1. Glossy Amber Rounded-2xl Emblem Tile -->
+<div class="w-16 h-16 rounded-2xl amber-emblem-tile flex items-center justify-center mb-space-md">
+<span aria-hidden="true" class="material-symbols-outlined text-[34px]" style="color: #FFD700; font-variation-settings: 'FILL' 1, 'wght' 500;">pause_circle</span>
+</div>
+<!-- 2. Bold Centered Heading -->
+<h1 class="font-headline-md text-headline-md text-on-surface tracking-tight" id="pause-modal-title" style="color: #F8FAFC;">
+          Session Paused
+        </h1>
+<!-- 3. Calm Subtitle -->
+<p class="font-body-md text-body-md mt-space-xs mb-space-lg" id="pause-modal-subtitle" style="color: #C0C0C0;">
+          Take a 5-second breath before continuing.
+        </p>
+<!-- 4. Compact 2-Column Row of Tactile 3D Sensory Toggle Pills -->
+<div aria-label="Sensory controls" class="w-full grid grid-cols-2 gap-space-sm mb-space-lg" role="group">
+<!-- Sound Toggle Pill -->
+<button aria-pressed="true" class="sensory-pill focus-gold rounded-xl py-3 px-3 flex items-center justify-center gap-space-xs font-label-lg text-label-lg" id="toggle-sound" style="color: #F8FAFC;" type="button">
+<span aria-hidden="true" class="material-symbols-outlined text-[20px]" style="color: #FFD700;">volume_up</span>
+<span id="sound-label">Sound On</span>
+</button>
+<!-- Haptics Toggle Pill -->
+<button aria-pressed="true" class="sensory-pill focus-gold rounded-xl py-3 px-3 flex items-center justify-center gap-space-xs font-label-lg text-label-lg" id="toggle-haptics" style="color: #F8FAFC;" type="button">
+<span aria-hidden="true" class="material-symbols-outlined text-[20px]" style="color: #FFD700;">vibration</span>
+<span id="haptics-label">Haptics On</span>
+</button>
+</div>
+<!-- 5. Subtle Hairline Divider -->
+<div aria-hidden="true" class="w-full h-px bg-gradient-to-r from-transparent via-on-surface-variant/25 to-transparent mb-space-lg"></div>
+<!-- 6. Full-Width 3D Beveled Gold-Amber-Molten Orange Pill CTA -->
+<button class="cta-molten-gold focus-gold w-full rounded-full py-3.5 px-space-lg flex items-center justify-center gap-space-sm font-label-lg text-label-lg font-bold mb-space-sm" id="resume-btn" style="color: #0A1628;" type="button">
+<span aria-hidden="true" class="material-symbols-outlined text-[22px]" style="color: #0A1628; font-variation-settings: 'FILL' 1, 'wght' 600;">play_arrow</span>
+<span>Resume Session</span>
+</button>
+<!-- 7. Full-Width Machined Navy Glass Pill Button -->
+<button class="btn-machined-navy focus-gold w-full rounded-full py-3.5 px-space-lg flex items-center justify-center font-label-lg text-label-lg" id="exit-btn" style="color: #F8FAFC;" type="button">
+          Exit to Library
+        </button>
+</main>
+</div>
+</div>
+<script>
+    (function () {
+      const soundBtn = document.getElementById('toggle-sound');
+      const soundLabel = document.getElementById('sound-label');
+      const hapticsBtn = document.getElementById('toggle-haptics');
+      const hapticsLabel = document.getElementById('haptics-label');
+
+      soundBtn.addEventListener('click', function () {
+        const isPressed = this.getAttribute('aria-pressed') === 'true';
+        const nextState = !isPressed;
+        this.setAttribute('aria-pressed', String(nextState));
+        soundLabel.textContent = nextState ? 'Sound On' : 'Sound Off';
+        const icon = this.querySelector('.material-symbols-outlined');
+        icon.style.color = nextState ? '#FFD700' : '#C0C0C0';
+      });
+
+      hapticsBtn.addEventListener('click', function () {
+        const isPressed = this.getAttribute('aria-pressed') === 'true';
+        const nextState = !isPressed;
+        this.setAttribute('aria-pressed', String(nextState));
+        hapticsLabel.textContent = nextState ? 'Haptics On' : 'Haptics Off';
+        const icon = this.querySelector('.material-symbols-outlined');
+        icon.style.color = nextState ? '#FFD700' : '#C0C0C0';
+      });
+    })();
+  </script>
+</body></html>

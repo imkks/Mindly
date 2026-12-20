@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0, viewport-fit=cover" name="viewport"/>
+<title>Mindy — Adaptive Neuroscience Training</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Plus+Jakarta+Sans:wght@500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "secondary": "#cebdff",
+            "secondary-fixed": "#e8ddff",
+            "surface-bright": "#373940",
+            "surface-container": "#1d1f26",
+            "inverse-surface": "#e1e2eb",
+            "surface-tint": "#2fd9f4",
+            "primary-fixed": "#a2eeff",
+            "on-secondary-fixed": "#21005e",
+            "surface-container-highest": "#33353c",
+            "on-secondary": "#381385",
+            "on-background": "#e1e2eb",
+            "on-error-container": "#ffdad6",
+            "tertiary-container": "#ffb147",
+            "error": "#ffb4ab",
+            "surface-container-low": "#191b22",
+            "on-surface-variant": "#bbc9cd",
+            "on-tertiary-container": "#704500",
+            "tertiary-fixed": "#ffddb8",
+            "surface-container-high": "#282a31",
+            "inverse-primary": "#006877",
+            "background": "#11131a",
+            "surface-variant": "#33353c",
+            "on-tertiary-fixed": "#2a1700",
+            "on-primary-fixed": "#001f25",
+            "on-primary-container": "#005763",
+            "error-container": "#93000a",
+            "tertiary-fixed-dim": "#ffb95f",
+            "on-error": "#690005",
+            "primary-container": "#22d3ee",
+            "outline": "#859397",
+            "surface-dim": "#11131a",
+            "on-tertiary": "#472a00",
+            "primary-fixed-dim": "#2fd9f4",
+            "secondary-fixed-dim": "#cebdff",
+            "surface": "#11131a",
+            "on-tertiary-fixed-variant": "#653e00",
+            "on-surface": "#e1e2eb",
+            "secondary-container": "#4f319c",
+            "on-primary": "#00363e",
+            "outline-variant": "#3c494c",
+            "on-secondary-container": "#bea8ff",
+            "primary": "#8aebff",
+            "inverse-on-surface": "#2e3037",
+            "tertiary": "#ffd6a7",
+            "on-secondary-fixed-variant": "#4f319c",
+            "on-primary-fixed-variant": "#004e5a",
+            "surface-container-lowest": "#0c0e14"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "space-md": "1rem",
+            "space-xs": "0.25rem",
+            "margin": "1.5rem",
+            "space-lg": "1.5rem",
+            "gutter": "1rem",
+            "space-xl": "2.5rem",
+            "space-sm": "0.5rem"
+          },
+          "fontFamily": {
+            "headline-lg": ["Plus Jakarta Sans"],
+            "headline-md": ["Plus Jakarta Sans"],
+            "headline-sm": ["Plus Jakarta Sans"],
+            "label-sm": ["Inter"],
+            "body-md": ["Inter"],
+            "label-md": ["Inter"],
+            "display-lg": ["Plus Jakarta Sans"],
+            "label-lg": ["Inter"],
+            "display-lg-mobile": ["Plus Jakarta Sans"],
+            "body-sm": ["Inter"],
+            "body-lg": ["Inter"]
+          },
+          "fontSize": {
+            "headline-lg": ["28px", { "lineHeight": "34px", "letterSpacing": "-0.015em", "fontWeight": "600" }],
+            "headline-md": ["22px", { "lineHeight": "28px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+            "headline-sm": ["18px", { "lineHeight": "24px", "letterSpacing": "-0.005em", "fontWeight": "600" }],
+            "label-sm": ["11px", { "lineHeight": "14px", "letterSpacing": "0.04em", "fontWeight": "600" }],
+            "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "label-md": ["12px", { "lineHeight": "16px", "letterSpacing": "0.02em", "fontWeight": "500" }],
+            "display-lg": ["40px", { "lineHeight": "48px", "letterSpacing": "-0.02em", "fontWeight": "600" }],
+            "label-lg": ["14px", { "lineHeight": "20px", "letterSpacing": "0.01em", "fontWeight": "500" }],
+            "display-lg-mobile": ["32px", { "lineHeight": "38px", "letterSpacing": "-0.02em", "fontWeight": "600" }],
+            "body-sm": ["12px", { "lineHeight": "18px", "fontWeight": "400" }],
+            "body-lg": ["16px", { "lineHeight": "24px", "fontWeight": "400" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-surface-container-lowest text-on-surface antialiased selection:bg-primary-container/30 selection:text-primary min-h-screen relative overflow-x-hidden">
+<!-- Ultra-subtle radial ambient glow near top edge -->
+<div class="pointer-events-none fixed inset-x-0 top-0 h-80 z-0 overflow-hidden">
+<div class="absolute -top-28 left-1/4 w-72 h-72 rounded-full bg-primary-container/10 blur-3xl"></div>
+<div class="absolute -top-24 right-1/5 w-72 h-72 rounded-full bg-secondary-container/15 blur-3xl"></div>
+</div>
+<!-- TopAppBar -->
+<header class="sticky top-0 z-40 docked full-width bg-surface-container/60 dark:bg-surface-container/60 backdrop-blur-xl">
+<div class="flex justify-between items-center w-full px-6 py-3 max-w-md mx-auto">
+<div class="flex items-center gap-3">
+<div class="w-9 h-9 rounded-xl bg-primary-container/15 border border-primary-container/30 flex items-center justify-center shadow-[0_0_20px_-4px_rgba(34,211,238,0.25)]">
+<span class="material-symbols-outlined text-primary text-xl" data-icon="neurology">neurology</span>
+</div>
+<div class="flex flex-col">
+<span class="text-headline-md font-headline-md font-semibold text-on-surface dark:text-on-surface tracking-tight leading-none">Mindy</span>
+<span class="text-body-sm font-body-sm text-on-surface-variant mt-0.5">46 adaptive neurological exercises</span>
+</div>
+</div>
+<div class="flex items-center gap-2">
+<button aria-label="Toggle Audio" class="w-9 h-9 rounded-full bg-surface-container-high/70 backdrop-blur-md border border-outline-variant/40 flex items-center justify-center text-primary hover:bg-surface-container-high dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-on-surface active:scale-95 transition-all duration-200 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.12)]" id="audio-toggle" type="button">
+<span class="material-symbols-outlined text-[18px]" data-icon="volume_up">volume_up</span>
+</button>
+<button aria-label="Toggle Haptics" class="w-9 h-9 rounded-full bg-surface-container-high/70 backdrop-blur-md border border-outline-variant/40 flex items-center justify-center text-primary hover:bg-surface-container-high dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-on-surface active:scale-95 transition-all duration-200 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.12)]" id="haptics-toggle" type="button">
+<span class="material-symbols-outlined text-[18px]" data-icon="vibration">vibration</span>
+</button>
+</div>
+</div>
+</header>
+<!-- Main Content Canvas -->
+<main class="relative z-10 max-w-md mx-auto px-6 pt-3 pb-28 flex flex-col gap-5">
+<!-- Search Bar -->
+<div class="relative">
+<div class="flex items-center w-full rounded-full bg-surface-container/70 backdrop-blur-xl border border-outline-variant/40 px-4 py-2.5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08)] focus-within:border-primary-container focus-within:ring-2 focus-within:ring-primary-container/20 transition-all duration-200">
+<span class="material-symbols-outlined text-on-surface-variant text-[18px] mr-2.5" data-icon="search">search</span>
+<input class="w-full bg-transparent border-none p-0 text-body-md font-body-md text-on-surface placeholder:text-on-surface-variant/70 focus:ring-0 focus:outline-none" id="game-search" placeholder="Search 46 games, Stroop, UFOV, N-back..." type="text"/>
+</div>
+</div>
+<!-- Active Memory Thread Banner -->
+<section class="rounded-xl bg-tertiary-container/10 backdrop-blur-xl border border-tertiary-container/30 p-3.5 shadow-[inset_0_1px_0_0_rgba(255,177,71,0.22),0_0_24px_-6px_rgba(255,177,71,0.18)] flex items-center justify-between gap-3">
+<div class="flex items-center gap-3 min-w-0">
+<div class="w-9 h-9 rounded-lg bg-tertiary-container/20 border border-tertiary-container/40 flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-tertiary text-[18px]" data-icon="psychology">psychology</span>
+</div>
+<div class="flex flex-col min-w-0">
+<span class="text-label-sm font-label-sm text-tertiary tracking-wider uppercase">ACTIVE MEMORY THREAD</span>
+<span class="text-body-sm font-body-sm text-on-surface truncate">Market Run List • Planted 4m ago</span>
+</div>
+</div>
+<button class="shrink-0 rounded-full bg-tertiary-container text-on-tertiary-container px-3.5 py-1.5 text-label-md font-label-md font-semibold shadow-[0_0_16px_-2px_rgba(255,177,71,0.45)] active:scale-95 transition-all duration-200" type="button">
+        Recall
+      </button>
+</section>
+<!-- Daily 3-Game Mix -->
+<section class="rounded-xl bg-surface-container/60 backdrop-blur-xl border border-primary-container/20 p-4 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.14)] flex flex-col gap-3">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="w-1.5 h-1.5 rounded-full bg-primary-container shadow-[0_0_8px_rgba(34,211,238,0.8)]"></span>
+<h2 class="text-label-sm font-label-sm text-on-surface tracking-wider uppercase">DAILY 3-GAME MIX</h2>
+</div>
+<span class="text-body-sm font-body-sm text-on-surface-variant">Interleaved workout</span>
+</div>
+<div class="grid grid-cols-3 gap-2.5">
+<!-- Mini Card 1: SPEED -->
+<button class="text-left rounded-lg bg-primary-container/10 border border-primary-container/25 p-2.5 flex flex-col gap-1.5 hover:bg-primary-container/15 active:scale-95 transition-all duration-200" type="button">
+<span class="text-label-sm font-label-sm text-primary uppercase tracking-wider">SPEED</span>
+<span class="text-label-md font-label-md text-on-surface leading-tight line-clamp-2">Peripheral Pulse</span>
+</button>
+<!-- Mini Card 2: MEMORY -->
+<button class="text-left rounded-lg bg-tertiary-container/10 border border-tertiary-container/25 p-2.5 flex flex-col gap-1.5 hover:bg-tertiary-container/15 active:scale-95 transition-all duration-200" type="button">
+<span class="text-label-sm font-label-sm text-tertiary uppercase tracking-wider">MEMORY</span>
+<span class="text-label-md font-label-md text-on-surface leading-tight line-clamp-2">Echo Grid</span>
+</button>
+<!-- Mini Card 3: LOGIC -->
+<button class="text-left rounded-lg bg-primary-fixed/10 border border-primary-fixed/25 p-2.5 flex flex-col gap-1.5 hover:bg-primary-fixed/15 active:scale-95 transition-all duration-200" type="button">
+<span class="text-label-sm font-label-sm text-primary-fixed uppercase tracking-wider">LOGIC</span>
+<span class="text-label-md font-label-md text-on-surface leading-tight line-clamp-2">Bias Mirror</span>
+</button>
+</div>
+</section>
+<!-- Filter Pills -->
+<div class="flex items-center gap-2 overflow-x-auto no-scrollbar -mx-6 px-6 py-0.5" id="filter-bar">
+<button class="filter-pill shrink-0 rounded-full px-3.5 py-1.5 text-label-md font-label-md bg-primary-container/15 border border-primary-container/60 text-on-surface shadow-[0_0_14px_-4px_rgba(34,211,238,0.4)] active:scale-95 transition-all duration-200" data-filter="all" type="button">
+        All (46)
+      </button>
+<button class="filter-pill shrink-0 rounded-full px-3.5 py-1.5 text-label-md font-label-md bg-surface-container/60 border border-outline-variant/40 text-on-surface-variant hover:text-on-surface active:scale-95 transition-all duration-200" data-filter="speed" type="button">
+        Speed (5)
+      </button>
+<button class="filter-pill shrink-0 rounded-full px-3.5 py-1.5 text-label-md font-label-md bg-surface-container/60 border border-outline-variant/40 text-on-surface-variant hover:text-on-surface active:scale-95 transition-all duration-200" data-filter="focus" type="button">
+        Focus (12)
+      </button>
+<button class="filter-pill shrink-0 rounded-full px-3.5 py-1.5 text-label-md font-label-md bg-surface-container/60 border border-outline-variant/40 text-on-surface-variant hover:text-on-surface active:scale-95 transition-all duration-200" data-filter="memory" type="button">
+        Memory (10)
+      </button>
+<button class="filter-pill shrink-0 rounded-full px-3.5 py-1.5 text-label-md font-label-md bg-surface-container/60 border border-outline-variant/40 text-on-surface-variant hover:text-on-surface active:scale-95 transition-all duration-200" data-filter="flexibility" type="button">
+        Flexibility (9)
+      </button>
+<button class="filter-pill shrink-0 rounded-full px-3.5 py-1.5 text-label-md font-label-md bg-surface-container/60 border border-outline-variant/40 text-on-surface-variant hover:text-on-surface active:scale-95 transition-all duration-200" data-filter="logic" type="button">
+        Logic (10)
+      </button>
+</div>
+<!-- Main Content: 2-Column Grid of 6 Game Cards -->
+<section class="grid grid-cols-2 gap-3.5" id="games-grid">
+<!-- Card 1: Peripheral Pulse (SPEED, cyan, T4) -->
+<article class="game-card group relative rounded-xl bg-surface-container/65 backdrop-blur-xl border border-outline-variant/40 p-3.5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.14)] flex flex-col justify-between gap-3 hover:border-primary-container/50 active:scale-[0.98] transition-all duration-200 cursor-pointer overflow-hidden" data-category="speed">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-1.5">
+<span class="w-1.5 h-1.5 rounded-full bg-primary-container"></span>
+<span class="text-label-sm font-label-sm text-primary uppercase tracking-wider">SPEED</span>
+</div>
+<span class="tabular-nums text-label-sm font-label-sm px-2 py-0.5 rounded-full bg-surface-container-high text-on-surface-variant border border-outline-variant/40">T4</span>
+</div>
+<div class="w-11 h-11 rounded-lg bg-primary-container/15 border border-primary-container/30 flex items-center justify-center shadow-[0_0_20px_-4px_rgba(34,211,238,0.25)]">
+<span class="material-symbols-outlined text-primary text-2xl" data-icon="radar">radar</span>
+</div>
+<div class="flex flex-col gap-1">
+<h3 class="text-label-lg font-label-lg font-semibold text-on-surface leading-snug">Peripheral Pulse</h3>
+<p class="text-body-sm font-body-sm text-on-surface-variant line-clamp-2">Expand useful field of view under rapid dual-target load.</p>
+</div>
+<div class="w-full h-1 rounded-full bg-surface-container-highest overflow-hidden">
+<div class="h-full w-4/5 rounded-full bg-primary-container shadow-[0_0_8px_rgba(34,211,238,0.6)]"></div>
+</div>
+</article>
+<!-- Card 2: Velocity Grid (SPEED, cyan, T3) -->
+<article class="game-card group relative rounded-xl bg-surface-container/65 backdrop-blur-xl border border-outline-variant/40 p-3.5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.14)] flex flex-col justify-between gap-3 hover:border-primary-container/50 active:scale-[0.98] transition-all duration-200 cursor-pointer overflow-hidden" data-category="speed">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-1.5">
+<span class="w-1.5 h-1.5 rounded-full bg-primary-container"></span>
+<span class="text-label-sm font-label-sm text-primary uppercase tracking-wider">SPEED</span>
+</div>
+<span class="tabular-nums text-label-sm font-label-sm px-2 py-0.5 rounded-full bg-surface-container-high text-on-surface-variant border border-outline-variant/40">T3</span>
+</div>
+<div class="w-11 h-11 rounded-lg bg-primary-container/15 border border-primary-container/30 flex items-center justify-center shadow-[0_0_20px_-4px_rgba(34,211,238,0.25)]">
+<span class="material-symbols-outlined text-primary text-2xl" data-icon="bolt">bolt</span>
+</div>
+<div class="flex flex-col gap-1">
+<h3 class="text-label-lg font-label-lg font-semibold text-on-surface leading-snug">Velocity Grid</h3>
+<p class="text-body-sm font-body-sm text-on-surface-variant line-clamp-2">Accelerate visual saccades and millisecond motor response.</p>
+</div>
+<div class="w-full h-1 rounded-full bg-surface-container-highest overflow-hidden">
+<div class="h-full w-3/5 rounded-full bg-primary-container shadow-[0_0_8px_rgba(34,211,238,0.6)]"></div>
+</div>
+</article>
+<!-- Card 3: Dual Attention (FOCUS, violet, T5) -->
+<article class="game-card group relative rounded-xl bg-surface-container/65 backdrop-blur-xl border border-outline-variant/40 p-3.5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.14)] flex flex-col justify-between gap-3 hover:border-secondary/50 active:scale-[0.98] transition-all duration-200 cursor-pointer overflow-hidden" data-category="focus">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-1.5">
+<span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>
+<span class="text-label-sm font-label-sm text-secondary uppercase tracking-wider">FOCUS</span>
+</div>
+<span class="tabular-nums text-label-sm font-label-sm px-2 py-0.5 rounded-full bg-surface-container-high text-on-surface-variant border border-outline-variant/40">T5</span>
+</div>
+<div class="w-11 h-11 rounded-lg bg-secondary/15 border border-secondary/30 flex items-center justify-center shadow-[0_0_20px_-4px_rgba(206,189,255,0.25)]">
+<span class="material-symbols-outlined text-secondary text-2xl" data-icon="center_focus_strong">center_focus_strong</span>
+</div>
+<div class="flex flex-col gap-1">
+<h3 class="text-label-lg font-label-lg font-semibold text-on-surface leading-snug">Dual Attention</h3>
+<p class="text-body-sm font-body-sm text-on-surface-variant line-clamp-2">Track simultaneous auditory and spatial streams seamlessly.</p>
+</div>
+<div class="w-full h-1 rounded-full bg-surface-container-highest overflow-hidden">
+<div class="h-full w-11/12 rounded-full bg-secondary shadow-[0_0_8px_rgba(206,189,255,0.6)]"></div>
+</div>
+</article>
+<!-- Card 4: Inhibit Gate (FOCUS, violet, T2) -->
+<article class="game-card group relative rounded-xl bg-surface-container/65 backdrop-blur-xl border border-outline-variant/40 p-3.5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.14)] flex flex-col justify-between gap-3 hover:border-secondary/50 active:scale-[0.98] transition-all duration-200 cursor-pointer overflow-hidden" data-category="focus">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-1.5">
+<span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>
+<span class="text-label-sm font-label-sm text-secondary uppercase tracking-wider">FOCUS</span>
+</div>
+<span class="tabular-nums text-label-sm font-label-sm px-2 py-0.5 rounded-full bg-surface-container-high text-on-surface-variant border border-outline-variant/40">T2</span>
+</div>
+<div class="w-11 h-11 rounded-lg bg-secondary/15 border border-secondary/30 flex items-center justify-center shadow-[0_0_20px_-4px_rgba(206,189,255,0.25)]">
+<span class="material-symbols-outlined text-secondary text-2xl" data-icon="shield">shield</span>
+</div>
+<div class="flex flex-col gap-1">
+<h3 class="text-label-lg font-label-lg font-semibold text-on-surface leading-snug">Inhibit Gate</h3>
+<p class="text-body-sm font-body-sm text-on-surface-variant line-clamp-2">Suppress impulsive distractors with Stroop-style interference.</p>
+</div>
+<div class="w-full h-1 rounded-full bg-surface-container-highest overflow-hidden">
+<div class="h-full w-2/5 rounded-full bg-secondary shadow-[0_0_8px_rgba(206,189,255,0.6)]"></div>
+</div>
+</article>
+<!-- Card 5: Echo Grid (MEMORY, amber, T4) -->
+<article class="game-card group relative rounded-xl bg-surface-container/65 backdrop-blur-xl border border-outline-variant/40 p-3.5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.14)] flex flex-col justify-between gap-3 hover:border-tertiary-container/50 active:scale-[0.98] transition-all duration-200 cursor-pointer overflow-hidden" data-category="memory">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-1.5">
+<span class="w-1.5 h-1.5 rounded-full bg-tertiary-container"></span>
+<span class="text-label-sm font-label-sm text-tertiary uppercase tracking-wider">MEMORY</span>
+</div>
+<span class="tabular-nums text-label-sm font-label-sm px-2 py-0.5 rounded-full bg-surface-container-high text-on-surface-variant border border-outline-variant/40">T4</span>
+</div>
+<div class="w-11 h-11 rounded-lg bg-tertiary-container/15 border border-tertiary-container/30 flex items-center justify-center shadow-[0_0_20px_-4px_rgba(255,177,71,0.25)]">
+<span class="material-symbols-outlined text-tertiary text-2xl" data-icon="grid_view">grid_view</span>
+</div>
+<div class="flex flex-col gap-1">
+<h3 class="text-label-lg font-label-lg font-semibold text-on-surface leading-snug">Echo Grid</h3>
+<p class="text-body-sm font-body-sm text-on-surface-variant line-clamp-2">Reconstruct evolving N-back spatial sequences from memory.</p>
+</div>
+<div class="w-full h-1 rounded-full bg-surface-container-highest overflow-hidden">
+<div class="h-full w-3/4 rounded-full bg-tertiary-container shadow-[0_0_8px_rgba(255,177,71,0.6)]"></div>
+</div>
+</article>
+<!-- Card 6: Bias Mirror (LOGIC, emerald/primary-fixed, T3) -->
+<article class="game-card group relative rounded-xl bg-surface-container/65 backdrop-blur-xl border border-outline-variant/40 p-3.5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.14)] flex flex-col justify-between gap-3 hover:border-primary-fixed/50 active:scale-[0.98] transition-all duration-200 cursor-pointer overflow-hidden" data-category="logic">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-1.5">
+<span class="w-1.5 h-1.5 rounded-full bg-primary-fixed"></span>
+<span class="text-label-sm font-label-sm text-primary-fixed uppercase tracking-wider">LOGIC</span>
+</div>
+<span class="tabular-nums text-label-sm font-label-sm px-2 py-0.5 rounded-full bg-surface-container-high text-on-surface-variant border border-outline-variant/40">T3</span>
+</div>
+<div class="w-11 h-11 rounded-lg bg-primary-fixed/15 border border-primary-fixed/30 flex items-center justify-center shadow-[0_0_20px_-4px_rgba(162,238,255,0.25)]">
+<span class="material-symbols-outlined text-primary-fixed text-2xl" data-icon="balance">balance</span>
+</div>
+<div class="flex flex-col gap-1">
+<h3 class="text-label-lg font-label-lg font-semibold text-on-surface leading-snug">Bias Mirror</h3>
+<p class="text-body-sm font-body-sm text-on-surface-variant line-clamp-2">Detect cognitive fallacies and calibrate Bayesian odds.</p>
+</div>
+<div class="w-full h-1 rounded-full bg-surface-container-highest overflow-hidden">
+<div class="h-full w-1/2 rounded-full bg-primary-fixed shadow-[0_0_8px_rgba(162,238,255,0.6)]"></div>
+</div>
+</article>
+</section>
+</main>
+<!-- BottomNavBar (Mobile Floating Pill Dock) -->
+<nav class="md:hidden fixed bottom-0 left-0 w-full z-50 flex justify-around items-center px-4 pb-safe pointer-events-none">
+<div class="pointer-events-auto w-full max-w-sm bg-surface-container/80 dark:bg-surface-container/80 backdrop-blur-xl rounded-full mx-6 mb-4 px-3 py-1.5 flex justify-around items-center shadow-[inset_0_1px_0_0_rgba(34,211,238,0.28)]">
+<a class="flex flex-col items-center justify-center bg-primary-container/20 dark:bg-primary-container/20 text-primary dark:text-primary rounded-full px-4 py-2 active:scale-95 transition-all duration-200" href="#">
+<span class="material-symbols-outlined text-[20px]" data-icon="sports_esports" data-weight="fill" style="font-variation-settings: 'FILL' 1;">sports_esports</span>
+<span class="text-label-sm font-label-sm mt-0.5">Games</span>
+</a>
+<a class="flex flex-col items-center justify-center text-on-surface-variant dark:text-on-surface-variant px-4 py-2 rounded-full hover:bg-surface-container-high dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-on-surface active:scale-95 transition-all duration-200" href="#">
+<span class="material-symbols-outlined text-[20px]" data-icon="analytics">analytics</span>
+<span class="text-label-sm font-label-sm mt-0.5">Telemetry</span>
+</a>
+<a class="flex flex-col items-center justify-center text-on-surface-variant dark:text-on-surface-variant px-4 py-2 rounded-full hover:bg-surface-container-high dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-on-surface active:scale-95 transition-all duration-200" href="#">
+<span class="material-symbols-outlined text-[20px]" data-icon="trending_up">trending_up</span>
+<span class="text-label-sm font-label-sm mt-0.5">Progress</span>
+</a>
+</div>
+</nav>
+<script>
+    // Interactive Audio & Haptics Toggles
+    const audioBtn = document.getElementById('audio-toggle');
+    const hapticsBtn = document.getElementById('haptics-toggle');
+
+    audioBtn.addEventListener('click', () => {
+      const icon = audioBtn.querySelector('.material-symbols-outlined');
+      const isMuted = icon.textContent.trim() === 'volume_off';
+      icon.textContent = isMuted ? 'volume_up' : 'volume_off';
+      audioBtn.classList.toggle('text-primary', isMuted);
+      audioBtn.classList.toggle('text-on-surface-variant', !isMuted);
+    });
+
+    hapticsBtn.addEventListener('click', () => {
+      const isOff = hapticsBtn.classList.contains('text-on-surface-variant');
+      hapticsBtn.classList.toggle('text-primary', isOff);
+      hapticsBtn.classList.toggle('text-on-surface-variant', !isOff);
+    });
+
+    // Interactive Filter Pills
+    const filterPills = document.querySelectorAll('.filter-pill');
+    const gameCards = document.querySelectorAll('.game-card');
+
+    filterPills.forEach(pill => {
+      pill.addEventListener('click', () => {
+        filterPills.forEach(p => {
+          p.className = 'filter-pill shrink-0 rounded-full px-3.5 py-1.5 text-label-md font-label-md bg-surface-container/60 border border-outline-variant/40 text-on-surface-variant hover:text-on-surface active:scale-95 transition-all duration-200';
+        });
+        pill.className = 'filter-pill shrink-0 rounded-full px-3.5 py-1.5 text-label-md font-label-md bg-primary-container/15 border border-primary-container/60 text-on-surface shadow-[0_0_14px_-4px_rgba(34,211,238,0.4)] active:scale-95 transition-all duration-200';
+
+        const filter = pill.getAttribute('data-filter');
+        gameCards.forEach(card => {
+          if (filter === 'all' || card.getAttribute('data-category') === filter) {
+            card.classList.remove('hidden');
+          } else {
+            card.classList.add('hidden');
+          }
+        });
+      });
+    });
+
+    // Interactive Search Filter
+    const searchInput = document.getElementById('game-search');
+    searchInput.addEventListener('input', (e) => {
+      const query = e.target.value.toLowerCase().trim();
+      gameCards.forEach(card => {
+        const text = card.textContent.toLowerCase();
+        card.classList.toggle('hidden', query !== '' && !text.includes(query));
+      });
+    });
+  </script>
+</body></html>

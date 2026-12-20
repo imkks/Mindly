@@ -1,0 +1,243 @@
+package com.evertrail.mindy.games.focus
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.evertrail.mindy.core.designsystem.EllipticalContactShadow
+import com.evertrail.mindy.core.designsystem.MachinedTouchPad
+import com.evertrail.mindy.core.designsystem.MindyColors
+import com.evertrail.mindy.core.designsystem.ObsidianCard
+import com.evertrail.mindy.core.neuro.AdaptiveStaircase
+import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.GameId
+import com.evertrail.mindy.core.neuro.TelemetryCalculator
+import com.evertrail.mindy.core.neuro.TrialEvent
+import com.evertrail.mindy.core.sensory.SensoryBridge
+import com.evertrail.mindy.engine.gamehost.BrainGamePlugin
+import com.evertrail.mindy.engine.gamehost.GameController
+import com.evertrail.mindy.engine.gamehost.GameHudState
+import com.evertrail.mindy.engine.gamehost.GameModeOption
+import com.evertrail.mindy.engine.gamehost.GameSummary
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import javax.inject.Inject
+import kotlin.math.roundToInt
+import kotlin.random.Random
+
+private enum class StroopHue(val label: String, val color: Color) {
+    CYAN("CYAN", MindyColors.SpeedCyan),
+    VIOLET("VIOLET", MindyColors.FocusViolet),
+    AMBER("AMBER", MindyColors.MemoryAmber),
+    CORAL("CORAL", MindyColors.SignalCoral),
+}
+
+private data class StroopUiState(
+    val wordHue: StroopHue = StroopHue.CYAN,
+    val inkHue: StroopHue = StroopHue.VIOLET,
+    val lastCorrect: Boolean? = null,
+)
+
+private class ColorInterferenceController(
+    private val staircase: AdaptiveStaircase,
+    private val sensory: SensoryBridge,
+    private val baselineLatencyMs: Long,
+) : GameController {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val totalTrials = 24
+    private var currentTrial = 0
+    private var trialStartMs = 0L
+    private val trials = mutableListOf<TrialEvent>()
+
+    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier))
+    override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
+
+    private val _summary = MutableStateFlow<GameSummary?>(null)
+    override val summary: StateFlow<GameSummary?> = _summary.asStateFlow()
+
+    val uiState = MutableStateFlow(StroopUiState())
+
+    override fun start() {
+        currentTrial = 0
+        trials.clear()
+        nextTrial()
+    }
+
+    override fun pause() {}
+    override fun resume() { trialStartMs = System.currentTimeMillis() }
+    override fun stop() { scope.cancel() }
+
+    private fun nextTrial() {
+        if (currentTrial >= totalTrials) {
+            finishSession()
+            return
+        }
+        currentTrial++
+        val ink = StroopHue.entries.random()
+        val incongruentChance = (0.60f + staircase.difficultyFactor * 0.25f).coerceIn(0.6f, 0.85f)
+        val word = if (Random.nextFloat() < incongruentChance) {
+            StroopHue.entries.filter { it != ink }.random()
+        } else {
+            ink
+        }
+        trialStartMs = System.currentTimeMillis()
+        uiState.value = StroopUiState(wordHue = word, inkHue = ink, lastCorrect = uiState.value.lastCorrect)
+        _hudState.value = GameHudState(
+            progressLabel = "Trial $currentTrial / $totalTrials",
+            progressFraction = (currentTrial - 1).coerceAtLeast(0).toFloat() / totalTrials.toFloat(),
+            currentTier = staircase.currentTier,
+            accuracyPercent = (staircase.overallAccuracy * 100f).roundToInt(),
+            statusHint = "Tap the INK COLOR — ignore the word",
+        )
+    }
+
+    fun selectHue(chosen: StroopHue) {
+        val state = uiState.value
+        val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - trialStartMs, baselineLatencyMs)
+        val isIncongruent = state.wordHue != state.inkHue
+        val correct = chosen == state.inkHue
+        if (correct) sensory.onHit() else sensory.onError()
+        staircase.recordTrial(correct)
+        trials.add(
+            TrialEvent(
+                isCorrect = correct,
+                reactionTimeMs = rt,
+                isSwitchTrial = isIncongruent,
+                difficultyTier = staircase.currentTier,
+            )
+        )
+        uiState.value = state.copy(lastCorrect = correct)
+        nextTrial()
+    }
+
+    private fun finishSession() {
+        val stroopCost = TelemetryCalculator.computeSwitchCostMs(trials)
+        _summary.value = GameSummary(
+            gameId = GameId.COLOR_INTERFERENCE,
+            modeLabel = "Stroop Conflict",
+            accuracy = staircase.overallAccuracy,
+            medianRtMs = TelemetryCalculator.medianReactionTimeMs(trials),
+            endTier = staircase.currentTier,
+            trials = trials.toList(),
+            customMetricLabel = "Stroop Interference Cost",
+            customMetricValue = stroopCost?.let { "$it ms" } ?: "—",
+        )
+    }
+}
+
+class ColorInterferencePlugin @Inject constructor() : BrainGamePlugin {
+    override val id = GameId.COLOR_INTERFERENCE
+    override val title = "Color Interference"
+    override val category = CognitiveCategory.FOCUS
+    override val accentColor = MindyColors.FocusViolet
+    override val instructionSummary =
+        "Color words appear in mismatched ink. Suppress the urge to read the word and tap the button matching the INK COLOR."
+    override val modes = listOf(
+        GameModeOption("stroop", "Stroop Color-Word", "Measures exact interference penalty (ms) on conflict trials."),
+    )
+
+    @Composable
+    override fun CardPreviewGlyph(modifier: Modifier) {
+        Canvas(modifier = modifier) {
+            drawCircle(MindyColors.SpeedCyan, 7.dp.toPx(), Offset(size.width * 0.25f, size.height * 0.42f))
+            drawCircle(MindyColors.SignalCoral, 7.dp.toPx(), Offset(size.width * 0.75f, size.height * 0.42f))
+            drawCircle(MindyColors.MemoryAmber, 7.dp.toPx(), Offset(size.width * 0.5f, size.height * 0.72f))
+        }
+    }
+
+    override fun createController(
+        modeId: String,
+        initialTier: Int,
+        staircase: AdaptiveStaircase,
+        sensory: SensoryBridge,
+        baselineLatencyMs: Long,
+    ): GameController = ColorInterferenceController(staircase, sensory, baselineLatencyMs)
+
+    @Composable
+    override fun GameViewport(controller: GameController, modifier: Modifier) {
+        val ctrl = controller as ColorInterferenceController
+        val state by ctrl.uiState.collectAsState()
+
+        Column(
+            modifier = modifier
+                .fillMaxSize()
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Spacer(Modifier.height(8.dp))
+
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                ObsidianCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(210.dp),
+                    cornerRadius = 22.dp,
+                    borderColor = when (state.lastCorrect) {
+                        true -> MindyColors.LogicEmerald.copy(alpha = 0.55f)
+                        false -> MindyColors.SignalCoral.copy(alpha = 0.7f)
+                        null -> MindyColors.Hairline
+                    },
+                ) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(
+                            text = state.wordHue.label,
+                            fontSize = 52.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = state.inkHue.color,
+                            letterSpacing = 2.sp,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                EllipticalContactShadow(width = 220.dp, height = 22.dp)
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                StroopHue.entries.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        pair.forEach { hue ->
+                            MachinedTouchPad(
+                                accentColor = hue.color,
+                                onClick = { ctrl.selectHue(hue) },
+                                modifier = Modifier.weight(1f),
+                                height = 64.dp,
+                                cornerRadius = 16.dp,
+                            ) {
+                                Text(hue.label, fontWeight = FontWeight.Bold, color = hue.color)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

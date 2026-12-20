@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Mindy — Inhibit Gate (Focus Gameplay)</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Plus+Jakarta+Sans:wght@600;700;800&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "on-background": "#d7e3fc",
+            "primary-fixed-dim": "#ffb95f",
+            "on-tertiary": "#2f3131",
+            "on-tertiary-fixed": "#1a1c1c",
+            "error": "#ffb4ab",
+            "on-primary-container": "#613b00",
+            "on-surface-variant": "#d8c3ad",
+            "surface-tint": "#ffb95f",
+            "surface-bright": "#2e394d",
+            "outline-variant": "#534434",
+            "on-secondary-fixed": "#001f25",
+            "primary-fixed": "#ffddb8",
+            "tertiary": "#cdcccc",
+            "on-secondary-fixed-variant": "#004e5a",
+            "on-tertiary-fixed-variant": "#464747",
+            "on-secondary-container": "#00515d",
+            "on-surface": "#d7e3fc",
+            "tertiary-fixed-dim": "#c6c6c6",
+            "surface": "#071325",
+            "surface-container-highest": "#2a3548",
+            "on-error-container": "#ffdad6",
+            "surface-variant": "#2a3548",
+            "surface-container-high": "#1f2a3d",
+            "primary-container": "#f59e0b",
+            "on-secondary": "#00363e",
+            "primary": "#ffc174",
+            "surface-container-low": "#101c2e",
+            "tertiary-container": "#b1b1b1",
+            "surface-dim": "#071325",
+            "on-tertiary-container": "#434444",
+            "inverse-on-surface": "#253144",
+            "on-error": "#690005",
+            "surface-container": "#142032",
+            "background": "#071325",
+            "inverse-surface": "#d7e3fc",
+            "on-primary": "#472a00",
+            "surface-container-lowest": "#030e20",
+            "secondary": "#5de6ff",
+            "secondary-fixed": "#a2eeff",
+            "on-primary-fixed": "#2a1700",
+            "secondary-fixed-dim": "#2fd9f4",
+            "inverse-primary": "#855300",
+            "outline": "#a08e7a",
+            "secondary-container": "#00cbe6",
+            "tertiary-fixed": "#e3e2e2",
+            "on-primary-fixed-variant": "#653e00",
+            "error-container": "#93000a"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "space-xl": "2rem",
+            "space-xs": "0.25rem",
+            "gutter": "1rem",
+            "margin": "1.25rem",
+            "space-md": "1rem",
+            "space-lg": "1.5rem",
+            "space-sm": "0.5rem"
+          },
+          "fontFamily": {
+            "headline-md": ["Plus Jakarta Sans"],
+            "display-lg-mobile": ["Plus Jakarta Sans"],
+            "headline-sm": ["Plus Jakarta Sans"],
+            "title-md": ["Inter"],
+            "headline-lg": ["Plus Jakarta Sans"],
+            "label-sm": ["Inter"],
+            "display-lg": ["Plus Jakarta Sans"],
+            "title-lg": ["Plus Jakarta Sans"],
+            "body-lg": ["Inter"],
+            "body-md": ["Inter"],
+            "label-lg": ["Inter"]
+          },
+          "fontSize": {
+            "headline-md": ["24px", { "lineHeight": "30px", "letterSpacing": "-0.01em", "fontWeight": "700" }],
+            "display-lg-mobile": ["32px", { "lineHeight": "38px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "headline-sm": ["20px", { "lineHeight": "26px", "fontWeight": "600" }],
+            "title-md": ["16px", { "lineHeight": "22px", "fontWeight": "600" }],
+            "headline-lg": ["28px", { "lineHeight": "34px", "letterSpacing": "-0.01em", "fontWeight": "700" }],
+            "label-sm": ["12px", { "lineHeight": "16px", "letterSpacing": "0.02em", "fontWeight": "500" }],
+            "display-lg": ["40px", { "lineHeight": "48px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "title-lg": ["18px", { "lineHeight": "24px", "fontWeight": "600" }],
+            "body-lg": ["16px", { "lineHeight": "24px", "fontWeight": "400" }],
+            "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "label-lg": ["14px", { "lineHeight": "18px", "letterSpacing": "0.01em", "fontWeight": "600" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    :root {
+      --abyssal-navy: #0A1628;
+      --plinth-top: #16355C;
+      --plinth-bottom: #001F3F;
+      --silver-bevel: rgba(192, 192, 192, 0.42);
+      --focus-violet: #A78BFA;
+      --signal-coral: #FB7185;
+      --amber-focus: #FFD700;
+    }
+
+    body {
+      background-color: var(--abyssal-navy);
+      font-family: 'Inter', sans-serif;
+      color: #F8FAFC;
+      margin: 0;
+      padding: 0;
+      overflow-x: hidden;
+    }
+
+    /* 3D Perspective Spatial Grid Floor */
+    .spatial-grid-floor {
+      position: absolute;
+      bottom: -80px;
+      left: -40%;
+      width: 180%;
+      height: 360px;
+      background-image:
+        linear-gradient(to right, rgba(167, 139, 250, 0.14) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(167, 139, 250, 0.14) 1px, transparent 1px);
+      background-size: 38px 38px;
+      transform: perspective(650px) rotateX(62deg);
+      transform-origin: center bottom;
+      mask-image: radial-gradient(ellipse 65% 70% at 50% 60%, rgba(0, 0, 0, 0.9) 10%, transparent 80%);
+      -webkit-mask-image: radial-gradient(ellipse 65% 70% at 50% 60%, rgba(0, 0, 0, 0.9) 10%, transparent 80%);
+      pointer-events: none;
+    }
+
+    /* Overhead Coral-Violet Spotlight */
+    .overhead-spotlight {
+      background: radial-gradient(circle at 50% 32%, rgba(251, 113, 133, 0.22) 0%, rgba(167, 139, 250, 0.14) 32%, rgba(10, 22, 40, 0) 70%);
+      pointer-events: none;
+    }
+
+    /* Machined Spatial Plinth */
+    .machined-plinth {
+      background: linear-gradient(180deg, var(--plinth-top) 0%, var(--plinth-bottom) 100%);
+      border-top: 1px solid var(--silver-bevel);
+      box-shadow:
+        0 2px 6px rgba(0, 0, 0, 0.8),
+        0 12px 28px rgba(0, 0, 0, 0.65);
+    }
+
+    /* Circular Machined Icon Button */
+    .machined-icon-btn {
+      background: linear-gradient(180deg, #1A3C68 0%, #071A36 100%);
+      border-top: 1px solid rgba(192, 192, 192, 0.5);
+      box-shadow:
+        0 2px 5px rgba(0, 0, 0, 0.85),
+        0 6px 14px rgba(0, 0, 0, 0.55),
+        inset 0 1px 1px rgba(255, 255, 255, 0.12);
+      transition: transform 140ms ease, box-shadow 140ms ease;
+    }
+    .machined-icon-btn:active {
+      transform: translateY(2px) scale(0.96);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+    }
+
+    /* Focus-visible Ring */
+    .focus-ring:focus-visible {
+      outline: 2px solid var(--amber-focus);
+      outline-offset: 2px;
+    }
+
+    /* 3D Hyperreal Chamber Sphere */
+    .chamber-orb {
+      background:
+        radial-gradient(circle at 32% 24%, rgba(255, 255, 255, 0.22) 0%, rgba(192, 192, 192, 0.06) 24%, transparent 52%),
+        radial-gradient(circle at 50% 55%, #12294A 0%, #071325 68%, #030A16 100%);
+      border: 1.5px solid rgba(192, 192, 192, 0.48);
+      box-shadow:
+        inset 0 6px 18px rgba(192, 192, 192, 0.2),
+        inset 0 -18px 34px rgba(0, 0, 0, 0.85),
+        0 0 36px rgba(251, 113, 133, 0.28),
+        0 18px 36px rgba(0, 0, 0, 0.8);
+    }
+
+    /* Pulsing Stop-Signal Coral 3D Holographic Halo Ring */
+    @keyframes haloPulse {
+      0%, 100% {
+        transform: scale(0.98) rotateX(18deg);
+        box-shadow:
+          0 0 22px rgba(251, 113, 133, 0.75),
+          inset 0 0 18px rgba(251, 113, 133, 0.65);
+        opacity: 0.95;
+      }
+      50% {
+        transform: scale(1.04) rotateX(18deg);
+        box-shadow:
+          0 0 38px rgba(251, 113, 133, 0.95),
+          inset 0 0 26px rgba(251, 113, 133, 0.85);
+        opacity: 1;
+      }
+    }
+
+    .coral-halo-ring {
+      border: 3px solid var(--signal-coral);
+      animation: haloPulse 1.35s ease-in-out infinite;
+    }
+
+    /* Elliptical Contact Shadow */
+    .orb-contact-shadow {
+      background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 0.55) 48%, transparent 75%);
+    }
+
+    /* Brake-Tension Machined Touch Pads */
+    .touch-pad {
+      min-height: 108px;
+      background: linear-gradient(180deg, #162E4E 0%, #08182E 100%);
+      border-top: 1.5px solid rgba(251, 113, 133, 0.55);
+      border-left: 1px solid rgba(192, 192, 192, 0.22);
+      border-right: 1px solid rgba(192, 192, 192, 0.22);
+      border-bottom: 2px solid rgba(0, 0, 0, 0.85);
+      box-shadow:
+        0 3px 8px rgba(0, 0, 0, 0.85),
+        0 14px 28px rgba(0, 0, 0, 0.7),
+        inset 0 1px 0 rgba(255, 255, 255, 0.12),
+        inset 0 0 20px rgba(251, 113, 133, 0.08);
+      transition: transform 120ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 120ms ease, background 120ms ease;
+    }
+    .touch-pad:active,
+    .touch-pad.is-pressed {
+      transform: translateY(3px) scale(0.985);
+      background: linear-gradient(180deg, #0F233D 0%, #051020 100%);
+      box-shadow:
+        0 1px 4px rgba(0, 0, 0, 0.9),
+        inset 0 2px 8px rgba(0, 0, 0, 0.7);
+    }
+
+    /* Parallax Depth Layers */
+    .parallax-layer {
+      transition: transform 180ms ease-out;
+      will-change: transform;
+    }
+
+    /* Reduced Motion Fallback */
+    @media (prefers-reduced-motion: reduce) {
+      .coral-halo-ring {
+        animation: none !important;
+        transform: none !important;
+      }
+      .spatial-grid-floor {
+        transform: none !important;
+        perspective: none !important;
+      }
+      .parallax-layer {
+        transform: none !important;
+        transition: none !important;
+      }
+      .machined-icon-btn,
+      .touch-pad {
+        transition: none !important;
+      }
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-surface text-on-surface min-h-screen flex items-center justify-center">
+<!-- Mobile 390px Frame -->
+<main class="relative w-full max-w-[390px] min-h-screen sm:min-h-[844px] sm:my-4 sm:rounded-[32px] overflow-hidden flex flex-col justify-between bg-[#0A1628] shadow-2xl" id="gameplay-viewport">
+<!-- Parallax Layer 1: Overhead Spotlight & Spatial Grid Floor -->
+<div aria-hidden="true" class="absolute inset-0 overhead-spotlight parallax-layer" data-depth="6"></div>
+<div aria-hidden="true" class="spatial-grid-floor parallax-layer" data-depth="10"></div>
+<!-- Top Section: 3D Machined HUD + Progress Bar + Telemetry Strip -->
+<header class="relative z-20 w-full pt-3">
+<!-- TopAppBar Shell -->
+<div class="flex justify-between items-center w-full px-margin py-space-sm">
+<div class="flex items-center gap-3">
+<button aria-label="Back" class="machined-icon-btn focus-ring w-10 h-10 rounded-full flex items-center justify-center text-[#F8FAFC]" type="button">
+<span class="material-symbols-outlined text-[20px]">arrow_back</span>
+</button>
+<div class="flex flex-col">
+<h1 class="font-title-lg text-title-lg text-[#F8FAFC] tracking-tight leading-tight">Inhibit Gate</h1>
+<span class="font-label-sm text-label-sm text-[#A78BFA] tabular-nums">Trial 18 / 30</span>
+</div>
+</div>
+<div class="flex items-center gap-2.5">
+<!-- Glowing Beveled T5 Focus Violet Pill Badge -->
+<span class="px-2.5 py-1 rounded-full font-label-sm text-label-sm font-bold text-[#0A1628] bg-[#A78BFA] border-t border-white/60 shadow-[0_0_14px_rgba(167,139,250,0.6),0_2px_6px_rgba(0,0,0,0.75)] tabular-nums">
+            T5
+          </span>
+<button aria-label="Pause" class="machined-icon-btn focus-ring w-10 h-10 rounded-full flex items-center justify-center text-[#F8FAFC]" type="button">
+<span class="material-symbols-outlined text-[20px]">pause</span>
+</button>
+</div>
+</div>
+<!-- Razor-thin Glowing Focus Violet Progress Bar at 60% -->
+<div aria-label="Session progress 60%" aria-valuemax="100" aria-valuemin="0" aria-valuenow="60" class="w-full h-[3px] bg-[#060E1A] overflow-hidden" role="progressbar">
+<div class="h-full w-[60%] bg-[#A78BFA] shadow-[0_0_10px_#A78BFA,0_0_4px_#F8FAFC]"></div>
+</div>
+<!-- 3-Column Machined Telemetry Plinth Strip -->
+<section aria-label="Live cognitive telemetry" class="px-margin mt-3">
+<div class="machined-plinth rounded-xl grid grid-cols-3 divide-x divide-[#C0C0C0]/20 py-2.5 px-2">
+<div class="flex flex-col items-center justify-center text-center">
+<span class="font-title-md text-title-md font-bold text-[#A78BFA] tabular-nums">214 ms</span>
+<span class="font-label-sm text-[10px] tracking-wider text-[#C0C0C0] uppercase mt-0.5">SSRT BRAKE</span>
+</div>
+<div class="flex flex-col items-center justify-center text-center">
+<span class="font-title-md text-title-md font-bold text-[#F8FAFC] tabular-nums">94%</span>
+<span class="font-label-sm text-[10px] tracking-wider text-[#C0C0C0] uppercase mt-0.5">INHIBIT</span>
+</div>
+<div class="flex flex-col items-center justify-center text-center">
+<span class="font-title-md text-title-md font-bold text-[#FB7185] tabular-nums">1</span>
+<span class="font-label-sm text-[10px] tracking-wider text-[#C0C0C0] uppercase mt-0.5">SLIPS</span>
+</div>
+</div>
+</section>
+</header>
+<!-- Centerpiece: 3D Hyperreal Machined Chamber Sphere -->
+<section class="relative z-20 flex-1 flex flex-col items-center justify-center px-margin py-4">
+<!-- Parallax Layer 2: Chamber Sphere -->
+<div class="relative flex flex-col items-center parallax-layer" data-depth="16">
+<div class="chamber-orb relative w-52 h-52 rounded-full flex items-center justify-center">
+<!-- Inner Luminous Focus Violet Go-Arrow -->
+<span aria-hidden="true" class="material-symbols-outlined text-[64px] text-[#A78BFA]/70 drop-shadow-[0_0_16px_rgba(167,139,250,0.65)] select-none">
+            arrow_forward
+          </span>
+<!-- Dramatic Pulsing STOP-SIGNAL CORAL 3D Holographic Halo Ring -->
+<div aria-hidden="true" class="coral-halo-ring absolute inset-3 rounded-full pointer-events-none"></div>
+</div>
+<!-- Dark Elliptical Contact Shadow -->
+<div aria-hidden="true" class="orb-contact-shadow w-44 h-7 rounded-full mt-4"></div>
+</div>
+<!-- Parallax Layer 3: HOLD! Warning Pill Badge + Helper Caption -->
+<div class="flex flex-col items-center mt-3 parallax-layer" data-depth="22">
+<div aria-live="assertive" class="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-[#FB7185] text-[#0A1628] border-t border-white/70 shadow-[0_0_24px_rgba(251,113,133,0.65),0_6px_16px_rgba(0,0,0,0.75)]" role="status">
+<span class="material-symbols-outlined text-[18px] font-bold" style="font-variation-settings: 'FILL' 1;">pan_tool</span>
+<span class="font-label-lg text-label-lg font-extrabold tracking-wide">HOLD!</span>
+</div>
+<p class="font-body-md text-body-md text-[#C0C0C0] mt-2.5 text-center">
+          Stop-signal active — withhold your tap
+        </p>
+</div>
+</section>
+<!-- Bottom Dual Ergonomic 3D Beveled Machined Touch Pads -->
+<footer class="relative z-20 px-margin pb-6 pt-2 parallax-layer" data-depth="12">
+<div class="grid grid-cols-2 gap-3.5">
+<button aria-label="Tap Left" class="touch-pad focus-ring rounded-2xl flex items-center justify-center gap-2 text-[#F8FAFC] font-title-md text-title-md font-bold tracking-wide select-none" type="button">
+<span aria-hidden="true" class="text-[#FB7185]">◄</span>
+<span>LEFT</span>
+</button>
+<button aria-label="Tap Right" class="touch-pad focus-ring rounded-2xl flex items-center justify-center gap-2 text-[#F8FAFC] font-title-md text-title-md font-bold tracking-wide select-none" type="button">
+<span>RIGHT</span>
+<span aria-hidden="true" class="text-[#FB7185]">►</span>
+</button>
+</div>
+</footer>
+</main>
+<script>
+    (function () {
+      const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (prefersReducedMotion) return;
+
+      const viewport = document.getElementById('gameplay-viewport');
+      const layers = document.querySelectorAll('.parallax-layer');
+
+      viewport.addEventListener('pointermove', (e) => {
+        const rect = viewport.getBoundingClientRect();
+        const relX = (e.clientX - rect.left) / rect.width - 0.5;
+        const relY = (e.clientY - rect.top) / rect.height - 0.5;
+
+        layers.forEach((layer) => {
+          const depth = parseFloat(layer.dataset.depth || '10');
+          const moveX = (-relX * depth).toFixed(2);
+          const moveY = (-relY * depth).toFixed(2);
+          layer.style.transform = `translate3d(${moveX}px, ${moveY}px, 0)`;
+        });
+      });
+
+      viewport.addEventListener('pointerleave', () => {
+        layers.forEach((layer) => {
+          layer.style.transform = 'translate3d(0px, 0px, 0)';
+        });
+      });
+    })();
+  </script>
+</body></html>

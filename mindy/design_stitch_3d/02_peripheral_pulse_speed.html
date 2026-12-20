@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Mindy — Peripheral Pulse (Speed Gameplay)</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Plus+Jakarta+Sans:wght@600;700;800&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "on-tertiary": "#2f3131",
+            "background": "#071325",
+            "primary-container": "#f59e0b",
+            "inverse-surface": "#d7e3fc",
+            "on-primary": "#472a00",
+            "on-tertiary-fixed-variant": "#464747",
+            "tertiary": "#cdcccc",
+            "secondary-fixed-dim": "#2fd9f4",
+            "surface-container": "#142032",
+            "error": "#ffb4ab",
+            "on-tertiary-container": "#434444",
+            "outline": "#a08e7a",
+            "on-secondary-container": "#00515d",
+            "surface-container-high": "#1f2a3d",
+            "outline-variant": "#534434",
+            "secondary-container": "#00cbe6",
+            "on-primary-fixed": "#2a1700",
+            "on-tertiary-fixed": "#1a1c1c",
+            "primary-fixed": "#ffddb8",
+            "tertiary-container": "#b1b1b1",
+            "on-primary-fixed-variant": "#653e00",
+            "primary": "#ffc174",
+            "surface-container-low": "#101c2e",
+            "surface-bright": "#2e394d",
+            "tertiary-fixed-dim": "#c6c6c6",
+            "inverse-on-surface": "#253144",
+            "on-error-container": "#ffdad6",
+            "on-background": "#d7e3fc",
+            "on-error": "#690005",
+            "surface-tint": "#ffb95f",
+            "error-container": "#93000a",
+            "surface-dim": "#071325",
+            "surface-container-highest": "#2a3548",
+            "surface": "#071325",
+            "surface-container-lowest": "#030e20",
+            "inverse-primary": "#855300",
+            "on-surface-variant": "#d8c3ad",
+            "tertiary-fixed": "#e3e2e2",
+            "on-surface": "#d7e3fc",
+            "secondary-fixed": "#a2eeff",
+            "on-secondary": "#00363e",
+            "on-secondary-fixed": "#001f25",
+            "surface-variant": "#2a3548",
+            "secondary": "#5de6ff",
+            "primary-fixed-dim": "#ffb95f",
+            "on-primary-container": "#613b00",
+            "on-secondary-fixed-variant": "#004e5a"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "space-xl": "2rem",
+            "space-sm": "0.5rem",
+            "gutter": "1rem",
+            "margin": "1.25rem",
+            "space-xs": "0.25rem",
+            "space-md": "1rem",
+            "space-lg": "1.5rem"
+          },
+          "fontFamily": {
+            "headline-md": ["Plus Jakarta Sans"],
+            "title-lg": ["Plus Jakarta Sans"],
+            "title-md": ["Inter"],
+            "body-lg": ["Inter"],
+            "headline-sm": ["Plus Jakarta Sans"],
+            "headline-lg": ["Plus Jakarta Sans"],
+            "label-sm": ["Inter"],
+            "label-lg": ["Inter"],
+            "body-md": ["Inter"],
+            "display-lg-mobile": ["Plus Jakarta Sans"],
+            "display-lg": ["Plus Jakarta Sans"]
+          },
+          "fontSize": {
+            "headline-md": ["24px", { "lineHeight": "30px", "letterSpacing": "-0.01em", "fontWeight": "700" }],
+            "title-lg": ["18px", { "lineHeight": "24px", "fontWeight": "600" }],
+            "title-md": ["16px", { "lineHeight": "22px", "fontWeight": "600" }],
+            "body-lg": ["16px", { "lineHeight": "24px", "fontWeight": "400" }],
+            "headline-sm": ["20px", { "lineHeight": "26px", "fontWeight": "600" }],
+            "headline-lg": ["28px", { "lineHeight": "34px", "letterSpacing": "-0.01em", "fontWeight": "700" }],
+            "label-sm": ["12px", { "lineHeight": "16px", "letterSpacing": "0.02em", "fontWeight": "500" }],
+            "label-lg": ["14px", { "lineHeight": "18px", "letterSpacing": "0.01em", "fontWeight": "600" }],
+            "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "display-lg-mobile": ["32px", { "lineHeight": "38px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "display-lg": ["40px", { "lineHeight": "48px", "letterSpacing": "-0.02em", "fontWeight": "700" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 500, 'GRAD' 0, 'opsz' 24;
+      user-select: none;
+    }
+
+    body {
+      background-color: #0A1628;
+      color: #F8FAFC;
+      font-family: 'Inter', sans-serif;
+      overflow-x: hidden;
+    }
+
+    /* Machined Spatial Plinths */
+    .machined-plinth {
+      background: linear-gradient(180deg, #16355C 0%, #001F3F 100%);
+      border-top: 1px solid rgba(192, 192, 192, 0.42);
+      box-shadow:
+        0 2px 6px rgba(0, 0, 0, 0.8),
+        0 12px 28px rgba(0, 0, 0, 0.65);
+    }
+
+    .machined-circle-btn {
+      background: linear-gradient(180deg, #16355C 0%, #001F3F 100%);
+      border-top: 1px solid rgba(192, 192, 192, 0.45);
+      box-shadow:
+        0 2px 5px rgba(0, 0, 0, 0.85),
+        0 6px 14px rgba(0, 0, 0, 0.6),
+        inset 0 1px 1px rgba(255, 255, 255, 0.12);
+      transition: transform 140ms ease, box-shadow 140ms ease;
+    }
+
+    .machined-circle-btn:active {
+      transform: translateY(2px) scale(0.95);
+      box-shadow:
+        0 1px 3px rgba(0, 0, 0, 0.9),
+        inset 0 2px 4px rgba(0, 0, 0, 0.5);
+    }
+
+    /* Perspective Spatial Grid Floor */
+    .spatial-grid-floor {
+      background-image:
+        linear-gradient(to right, rgba(34, 211, 238, 0.14) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(34, 211, 238, 0.14) 1px, transparent 1px);
+      background-size: 32px 32px;
+      transform: perspective(650px) rotateX(62deg) translate3d(0, 0, -40px);
+      transform-origin: center center;
+      mask-image: radial-gradient(ellipse 70% 65% at 50% 50%, #000 35%, transparent 100%);
+      -webkit-mask-image: radial-gradient(ellipse 70% 65% at 50% 50%, #000 35%, transparent 100%);
+    }
+
+    /* UFOV Centerpiece Plinth */
+    .ufov-plinth {
+      background: radial-gradient(circle at 50% 30%, #1C4373 0%, #0B2242 58%, #041226 100%);
+      border-top: 1.5px solid rgba(192, 192, 192, 0.5);
+      box-shadow:
+        0 20px 40px rgba(0, 0, 0, 0.85),
+        0 4px 12px rgba(0, 0, 0, 0.9),
+        inset 0 2px 12px rgba(34, 211, 238, 0.12);
+      transform: perspective(650px) rotateX(24deg) translate3d(0, 0, 0);
+    }
+
+    .ufov-contact-shadow {
+      background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 0.55) 50%, transparent 78%);
+      filter: blur(8px);
+    }
+
+    /* Inactive Peripheral Socket */
+    .node-socket-inactive {
+      background: radial-gradient(circle at 50% 35%, #06101F 0%, #0B1E38 70%, #153154 100%);
+      border: 1px solid rgba(192, 192, 192, 0.25);
+      box-shadow:
+        inset 0 3px 6px rgba(0, 0, 0, 0.9),
+        0 1px 2px rgba(192, 192, 192, 0.15);
+    }
+
+    /* Active 2 o'clock Cyan Pulse Beacon */
+    .node-beacon-active {
+      background: radial-gradient(circle at 50% 45%, #FFD700 0%, #22D3EE 42%, #0891B2 100%);
+      border: 1.5px solid #A5F3FC;
+      box-shadow:
+        0 0 18px rgba(34, 211, 238, 0.95),
+        0 0 36px rgba(34, 211, 238, 0.55),
+        inset 0 0 8px rgba(255, 215, 0, 0.65);
+    }
+
+    @keyframes pulse-ripple {
+      0% {
+        transform: translate(-50%, -50%) scale(0.85);
+        opacity: 0.9;
+      }
+      100% {
+        transform: translate(-50%, -50%) scale(2.1);
+        opacity: 0;
+      }
+    }
+
+    .ripple-ring {
+      animation: pulse-ripple 1.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+    }
+
+    .ripple-ring-delayed {
+      animation: pulse-ripple 1.8s cubic-bezier(0.22, 1, 0.36, 1) 0.9s infinite;
+    }
+
+    /* Central Glossy Fixation Sphere */
+    .fixation-sphere {
+      background: radial-gradient(circle at 34% 28%, #3B6FA8 0%, #133158 45%, #041022 100%);
+      border-top: 1px solid rgba(255, 255, 255, 0.45);
+      box-shadow:
+        0 14px 26px rgba(0, 0, 0, 0.85),
+        0 0 22px rgba(34, 211, 238, 0.22),
+        inset 0 -6px 12px rgba(0, 0, 0, 0.7),
+        inset 0 4px 8px rgba(255, 255, 255, 0.18);
+      transform: translate3d(0, 0, 28px);
+    }
+
+    /* Ergonomic 3D Beveled Touch Pads */
+    .tactile-pad {
+      background: linear-gradient(180deg, #16355C 0%, #091E3A 55%, #001F3F 100%);
+      border-top: 1.5px solid rgba(192, 192, 192, 0.55);
+      box-shadow:
+        0 4px 0 #030B17,
+        0 10px 24px rgba(0, 0, 0, 0.8),
+        inset 0 1px 10px rgba(34, 211, 238, 0.12);
+      transition: transform 120ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 120ms ease;
+    }
+
+    .tactile-pad:active {
+      transform: translateY(3px) scale(0.98);
+      box-shadow:
+        0 1px 0 #030B17,
+        0 4px 10px rgba(0, 0, 0, 0.85),
+        inset 0 2px 12px rgba(0, 0, 0, 0.6);
+    }
+
+    /* Accessible Focus-Visible Ring */
+    .focus-gold:focus-visible {
+      outline: 2.5px solid #FFD700;
+      outline-offset: 3px;
+    }
+
+    /* Reduced Motion Fallback */
+    @media (prefers-reduced-motion: reduce) {
+      .spatial-grid-floor,
+      .ufov-plinth,
+      .fixation-sphere {
+        transform: none !important;
+      }
+      .ripple-ring,
+      .ripple-ring-delayed {
+        animation: none !important;
+        opacity: 0.35;
+      }
+      .machined-circle-btn,
+      .tactile-pad {
+        transition: none !important;
+      }
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex justify-center bg-background text-on-surface antialiased selection:bg-secondary selection:text-on-secondary">
+<!-- 390px Mobile Gameplay Viewport -->
+<div class="relative w-full max-w-[390px] min-h-screen flex flex-col justify-between bg-background overflow-hidden shadow-2xl">
+<!-- Background Layer 1: Radial Overhead Spotlight -->
+<div class="pointer-events-none absolute inset-0 z-0" style="background: radial-gradient(circle at 50% 42%, rgba(34, 211, 238, 0.14) 0%, rgba(10, 22, 40, 0) 62%); transform: translate3d(0, 0, -60px);"></div>
+<!-- 1. Top 3D Machined HUD (TopAppBar) -->
+<header class="relative z-20 bg-surface dark:bg-surface shadow-lg dark:shadow-lg">
+<div class="flex justify-between items-center w-full px-margin py-space-sm">
+<!-- Left: Circular Machined Back Button -->
+<button aria-label="Back" class="machined-circle-btn focus-gold w-10 h-10 rounded-full flex items-center justify-center text-on-surface hover:bg-surface-container-high active:scale-95 transition-all duration-150" type="button">
+<span class="material-symbols-outlined text-[20px]">arrow_back</span>
+</button>
+<!-- Center: Title + Cyan Sub-label -->
+<div class="flex flex-col items-center text-center">
+<h1 class="font-title-lg text-title-lg text-on-surface dark:text-on-surface tracking-tight font-bold">Peripheral Pulse</h1>
+<span class="font-label-sm text-label-sm text-secondary tabular-nums">Trial 12 / 20</span>
+</div>
+<!-- Right: Glowing Beveled T4 Pill + Pause Button -->
+<div class="flex items-center gap-2">
+<span class="px-2.5 py-1 rounded-full bg-surface-container-lowest border border-secondary/70 text-secondary font-label-sm text-label-sm font-bold tracking-wide shadow-[0_0_12px_rgba(34,211,238,0.35)]">T4</span>
+<button aria-label="Pause" class="machined-circle-btn focus-gold w-10 h-10 rounded-full flex items-center justify-center text-on-surface hover:bg-surface-container-high active:scale-95 transition-all duration-150" type="button">
+<span class="material-symbols-outlined text-[20px]">pause</span>
+</button>
+</div>
+</div>
+<!-- Razor-thin Glowing Speed Cyan Progress Bar (60%) -->
+<div class="w-full h-[3px] bg-surface-container-lowest relative overflow-hidden">
+<div class="h-full w-[60%] bg-secondary shadow-[0_0_10px_#22D3EE,0_0_4px_#22D3EE]"></div>
+</div>
+</header>
+<!-- Main Gameplay Content -->
+<main class="relative z-10 flex-1 flex flex-col justify-between px-margin pt-space-md pb-space-lg gap-space-md">
+<!-- 2. 3-Column Machined Telemetry Plinth Strip -->
+<section aria-label="Session Telemetry" class="machined-plinth rounded-xl px-space-sm py-3 grid grid-cols-3 items-center divide-x divide-on-surface/15">
+<div class="flex flex-col items-center justify-center px-1">
+<span class="font-title-lg text-title-lg text-on-surface tabular-nums font-bold">248 ms</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant tracking-wider">MEDIAN RT</span>
+</div>
+<div class="flex flex-col items-center justify-center px-1">
+<span class="font-title-lg text-title-lg text-secondary tabular-nums font-bold">92%</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant tracking-wider">ACCURACY</span>
+</div>
+<div class="flex flex-col items-center justify-center px-1">
+<span class="font-title-lg text-title-lg text-primary tabular-nums font-bold">×7</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant tracking-wider">STREAK</span>
+</div>
+</section>
+<!-- 3. Centerpiece 3D Spatial UFOV Arena -->
+<section aria-label="Peripheral Pulse Arena" class="relative flex-1 flex flex-col items-center justify-center min-h-[290px] my-1">
+<!-- Background Layer 2: Perspective-Tilted Spatial Grid Floor -->
+<div class="spatial-grid-floor pointer-events-none absolute inset-x-[-40px] bottom-[-10px] h-[220px] z-0"></div>
+<!-- Elliptical Contact Shadow -->
+<div class="ufov-contact-shadow pointer-events-none absolute bottom-3 w-[250px] h-[54px] rounded-full z-0"></div>
+<!-- Mid-Depth Layer 3: Lit Perspective-Tilted Circular Plinth -->
+<div class="ufov-plinth relative w-[272px] h-[272px] rounded-full flex items-center justify-center z-10">
+<!-- Subtle Inner Orbital Ring -->
+<div class="pointer-events-none absolute inset-[26px] rounded-full border border-secondary/20"></div>
+<!-- 8 Radial Peripheral Holographic Node Sockets -->
+<!-- 12 o'clock (0 deg) -->
+<div class="node-socket-inactive absolute top-[18px] left-1/2 -translate-x-1/2 w-7 h-7 rounded-full"></div>
+<!-- 1:30 / 2 o'clock (45 deg) - ACTIVE Glowing Speed Cyan Pulse Beacon -->
+<div class="absolute top-[46px] right-[46px] w-8 h-8">
+<div class="ripple-ring pointer-events-none absolute top-1/2 left-1/2 w-10 h-10 rounded-full border border-secondary -translate-x-1/2 -translate-y-1/2"></div>
+<div class="ripple-ring-delayed pointer-events-none absolute top-1/2 left-1/2 w-10 h-10 rounded-full border border-primary/70 -translate-x-1/2 -translate-y-1/2"></div>
+<div class="node-beacon-active w-full h-full rounded-full"></div>
+</div>
+<!-- 3 o'clock (90 deg) -->
+<div class="node-socket-inactive absolute top-1/2 right-[18px] -translate-y-1/2 w-7 h-7 rounded-full"></div>
+<!-- 4:30 (135 deg) -->
+<div class="node-socket-inactive absolute bottom-[46px] right-[46px] w-7 h-7 rounded-full"></div>
+<!-- 6 o'clock (180 deg) -->
+<div class="node-socket-inactive absolute bottom-[18px] left-1/2 -translate-x-1/2 w-7 h-7 rounded-full"></div>
+<!-- 7:30 (225 deg) -->
+<div class="node-socket-inactive absolute bottom-[46px] left-[46px] w-7 h-7 rounded-full"></div>
+<!-- 9 o'clock (270 deg) -->
+<div class="node-socket-inactive absolute top-1/2 left-[18px] -translate-y-1/2 w-7 h-7 rounded-full"></div>
+<!-- 10:30 (315 deg) -->
+<div class="node-socket-inactive absolute top-[46px] left-[46px] w-7 h-7 rounded-full"></div>
+<!-- Foreground Layer 4: Elevated Central Glossy Fixation Sphere -->
+<div class="fixation-sphere relative w-[84px] h-[84px] rounded-full flex items-center justify-center z-20">
+<span aria-label="Triangle target" class="font-display-lg-mobile text-display-lg-mobile text-on-surface drop-shadow-[0_2px_6px_rgba(0,0,0,0.8)] leading-none select-none">▲</span>
+</div>
+</div>
+</section>
+<!-- 4. Subtle Status Hint Text -->
+<p class="text-center font-body-md text-body-md text-on-surface-variant/90 tracking-wide">
+        Track the cyan flash • Identify center shape
+      </p>
+<!-- 5. Bottom Dual Ergonomic 3D Beveled Machined Touch Pads -->
+<section aria-label="Shape Identification Controls" class="grid grid-cols-2 gap-gutter">
+<!-- Left Pad: TRIANGLE -->
+<button class="tactile-pad focus-gold min-h-[108px] rounded-xl flex flex-col items-center justify-center gap-2 px-3 py-4 text-on-surface group" type="button">
+<div class="w-11 h-11 rounded-lg bg-surface-container-lowest/80 border-t border-tertiary/40 flex items-center justify-center shadow-inner">
+<span class="material-symbols-outlined text-[26px] text-secondary group-hover:scale-110 transition-transform">change_history</span>
+</div>
+<span class="font-label-lg text-label-lg tracking-widest text-on-surface font-bold">TRIANGLE</span>
+</button>
+<!-- Right Pad: DIAMOND -->
+<button class="tactile-pad focus-gold min-h-[108px] rounded-xl flex flex-col items-center justify-center gap-2 px-3 py-4 text-on-surface group" type="button">
+<div class="w-11 h-11 rounded-lg bg-surface-container-lowest/80 border-t border-tertiary/40 flex items-center justify-center shadow-inner">
+<span class="material-symbols-outlined text-[26px] text-primary group-hover:scale-110 transition-transform">diamond</span>
+</div>
+<span class="font-label-lg text-label-lg tracking-widest text-on-surface font-bold">DIAMOND</span>
+</button>
+</section>
+</main>
+</div>
+</body></html>

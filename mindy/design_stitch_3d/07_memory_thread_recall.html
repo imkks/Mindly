@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Mindy — Delayed Memory Recall (Cross-Game Thread Sheet)</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Plus+Jakarta+Sans:wght@600;700;800&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "secondary-fixed": "#a2eeff",
+            "on-primary-fixed-variant": "#653e00",
+            "on-primary": "#472a00",
+            "on-error": "#690005",
+            "surface-tint": "#ffb95f",
+            "surface-container-lowest": "#030e20",
+            "surface-dim": "#071325",
+            "on-error-container": "#ffdad6",
+            "on-primary-fixed": "#2a1700",
+            "on-secondary-fixed": "#001f25",
+            "secondary-container": "#00cbe6",
+            "primary-fixed": "#ffddb8",
+            "inverse-primary": "#855300",
+            "secondary-fixed-dim": "#2fd9f4",
+            "primary": "#ffc174",
+            "surface-container-low": "#101c2e",
+            "inverse-surface": "#d7e3fc",
+            "error": "#ffb4ab",
+            "on-background": "#d7e3fc",
+            "surface-container": "#142032",
+            "outline-variant": "#534434",
+            "surface-container-high": "#1f2a3d",
+            "on-tertiary-fixed-variant": "#464747",
+            "tertiary-fixed": "#e3e2e2",
+            "outline": "#a08e7a",
+            "on-secondary": "#00363e",
+            "tertiary": "#cdcccc",
+            "secondary": "#5de6ff",
+            "surface": "#071325",
+            "on-tertiary": "#2f3131",
+            "error-container": "#93000a",
+            "primary-fixed-dim": "#ffb95f",
+            "tertiary-container": "#b1b1b1",
+            "surface-bright": "#2e394d",
+            "surface-container-highest": "#2a3548",
+            "on-surface-variant": "#d8c3ad",
+            "on-surface": "#d7e3fc",
+            "on-secondary-fixed-variant": "#004e5a",
+            "on-secondary-container": "#00515d",
+            "on-tertiary-fixed": "#1a1c1c",
+            "surface-variant": "#2a3548",
+            "on-tertiary-container": "#434444",
+            "primary-container": "#f59e0b",
+            "tertiary-fixed-dim": "#c6c6c6",
+            "on-primary-container": "#613b00",
+            "background": "#071325",
+            "inverse-on-surface": "#253144"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "space-sm": "0.5rem",
+            "space-lg": "1.5rem",
+            "space-xs": "0.25rem",
+            "gutter": "1rem",
+            "space-xl": "2rem",
+            "margin": "1.25rem",
+            "space-md": "1rem"
+          },
+          "fontFamily": {
+            "label-lg": ["Inter"],
+            "display-lg": ["Plus Jakarta Sans"],
+            "headline-lg": ["Plus Jakarta Sans"],
+            "label-sm": ["Inter"],
+            "body-md": ["Inter"],
+            "title-lg": ["Plus Jakarta Sans"],
+            "headline-md": ["Plus Jakarta Sans"],
+            "display-lg-mobile": ["Plus Jakarta Sans"],
+            "headline-sm": ["Plus Jakarta Sans"],
+            "title-md": ["Inter"],
+            "body-lg": ["Inter"]
+          },
+          "fontSize": {
+            "label-lg": ["14px", { "lineHeight": "18px", "letterSpacing": "0.01em", "fontWeight": "600" }],
+            "display-lg": ["40px", { "lineHeight": "48px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "headline-lg": ["28px", { "lineHeight": "34px", "letterSpacing": "-0.01em", "fontWeight": "700" }],
+            "label-sm": ["12px", { "lineHeight": "16px", "letterSpacing": "0.02em", "fontWeight": "500" }],
+            "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "title-lg": ["18px", { "lineHeight": "24px", "fontWeight": "600" }],
+            "headline-md": ["24px", { "lineHeight": "30px", "letterSpacing": "-0.01em", "fontWeight": "700" }],
+            "display-lg-mobile": ["32px", { "lineHeight": "38px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "headline-sm": ["20px", { "lineHeight": "26px", "fontWeight": "600" }],
+            "title-md": ["16px", { "lineHeight": "22px", "fontWeight": "600" }],
+            "body-lg": ["16px", { "lineHeight": "24px", "fontWeight": "400" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 500, 'GRAD' 0, 'opsz' 24;
+    }
+
+    /* Machined 3D Sheet Plinth */
+    .machined-sheet {
+      background: linear-gradient(180deg, #16355C 0%, #001F3F 32%, #060E1B 100%);
+      border-top: 1.5px solid rgba(255, 215, 0, 0.72);
+      box-shadow:
+        0 -16px 42px rgba(0, 0, 0, 0.85),
+        0 -4px 14px rgba(255, 215, 0, 0.12),
+        inset 0 1px 0 rgba(255, 244, 184, 0.45);
+      transform: translate3d(0, 0, 0);
+    }
+
+    /* Subtle Perspective Spatial Grid Sheen */
+    .spatial-grid-sheen {
+      background-image:
+        linear-gradient(to right, rgba(192, 192, 192, 0.045) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(192, 192, 192, 0.045) 1px, transparent 1px);
+      background-size: 28px 28px;
+      mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.55) 0%, rgba(0, 0, 0, 0.08) 70%, transparent 100%);
+      -webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.55) 0%, rgba(0, 0, 0, 0.08) 70%, transparent 100%);
+    }
+
+    /* Brushed Silver Grab Handle */
+    .grab-handle {
+      background: linear-gradient(90deg, #8E97A4 0%, #E2E8F0 45%, #C0C0C0 70%, #8E97A4 100%);
+      box-shadow:
+        0 1px 2px rgba(0, 0, 0, 0.75),
+        inset 0 1px 0 rgba(255, 255, 255, 0.65);
+    }
+
+    /* Glowing Beveled Eyebrow Pill */
+    .eyebrow-pill {
+      background: linear-gradient(180deg, rgba(245, 158, 11, 0.22) 0%, rgba(234, 88, 12, 0.12) 100%);
+      border: 1px solid rgba(255, 215, 0, 0.55);
+      box-shadow:
+        0 2px 8px rgba(0, 0, 0, 0.65),
+        0 0 14px rgba(245, 158, 11, 0.22),
+        inset 0 1px 0 rgba(255, 215, 0, 0.45);
+      color: #FFD700;
+    }
+
+    /* Progress Counter Chip */
+    .counter-chip {
+      background: linear-gradient(180deg, #10243E 0%, #071325 100%);
+      border: 1px solid rgba(192, 192, 192, 0.28);
+      box-shadow:
+        0 2px 6px rgba(0, 0, 0, 0.75),
+        inset 0 1px 0 rgba(192, 192, 192, 0.22);
+      color: #C0C0C0;
+    }
+
+    /* Tactile 3D Choice Tile - Unselected */
+    .choice-tile {
+      background: linear-gradient(180deg, #0D2747 0%, #001F3F 55%, #041326 100%);
+      border: 1px solid rgba(192, 192, 192, 0.22);
+      border-top: 1px solid rgba(192, 192, 192, 0.45);
+      box-shadow:
+        0 2px 6px rgba(0, 0, 0, 0.8),
+        0 8px 18px rgba(0, 0, 0, 0.55),
+        inset 0 1px 0 rgba(255, 255, 255, 0.12);
+      color: #C0C0C0;
+      transform: translate3d(0, 0, 0);
+      transition: transform 150ms ease, box-shadow 150ms ease, border-color 150ms ease, background 150ms ease;
+    }
+
+    .choice-tile:hover {
+      background: linear-gradient(180deg, #14335A 0%, #05264A 60%, #06182E 100%);
+      border-top-color: rgba(192, 192, 192, 0.65);
+    }
+
+    .choice-tile:active {
+      transform: translate3d(0, 2px, 0) scale(0.98);
+      box-shadow:
+        0 1px 3px rgba(0, 0, 0, 0.85),
+        0 3px 8px rgba(0, 0, 0, 0.5);
+    }
+
+    /* Tactile 3D Choice Tile - Selected */
+    .choice-tile[aria-pressed="true"] {
+      background: linear-gradient(180deg, #27384D 0%, #152840 55%, #0B192C 100%);
+      border: 1px solid rgba(245, 158, 11, 0.65);
+      border-top: 1.5px solid #FFD700;
+      box-shadow:
+        0 2px 6px rgba(0, 0, 0, 0.85),
+        0 10px 22px rgba(0, 0, 0, 0.65),
+        0 0 16px rgba(245, 158, 11, 0.22),
+        inset 0 1px 1px rgba(255, 215, 0, 0.45),
+        inset 0 0 14px rgba(245, 158, 11, 0.14);
+      color: #F8FAFC;
+    }
+
+    /* Primary 3D Beveled Gold-Amber-Orange CTA */
+    .cta-molten {
+      background: linear-gradient(180deg, #FFD700 0%, #F59E0B 48%, #EA580C 100%);
+      border-top: 1.5px solid #FFF3B0;
+      color: #0A1628;
+      box-shadow:
+        0 2px 6px rgba(0, 0, 0, 0.85),
+        0 12px 26px rgba(234, 88, 12, 0.42),
+        inset 0 1px 0 rgba(255, 255, 255, 0.65);
+      transform: translate3d(0, 0, 0);
+      transition: transform 150ms ease, box-shadow 150ms ease, filter 150ms ease;
+    }
+
+    .cta-molten:hover {
+      filter: brightness(1.04);
+      box-shadow:
+        0 2px 6px rgba(0, 0, 0, 0.85),
+        0 14px 30px rgba(234, 88, 12, 0.52),
+        inset 0 1px 0 rgba(255, 255, 255, 0.75);
+    }
+
+    .cta-molten:active {
+      transform: translate3d(0, 2px, 0) scale(0.985);
+      box-shadow:
+        0 1px 3px rgba(0, 0, 0, 0.9),
+        0 5px 12px rgba(234, 88, 12, 0.35);
+    }
+
+    /* Accessible Focus-Visible Rings */
+    .focus-gold:focus-visible {
+      outline: 2px solid #FFD700;
+      outline-offset: 2px;
+    }
+
+    /* Reduced Motion Fallback */
+    @media (prefers-reduced-motion: reduce) {
+      .choice-tile,
+      .cta-molten {
+        transition: none !important;
+        transform: none !important;
+      }
+      .choice-tile:active,
+      .cta-molten:active {
+        transform: none !important;
+      }
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-surface text-on-surface antialiased min-h-screen flex items-center justify-center p-0 sm:p-space-lg">
+<!-- Mobile 390px Viewport Frame -->
+<div class="relative w-full max-w-[390px] min-h-screen sm:min-h-[844px] sm:h-[844px] bg-surface overflow-hidden sm:rounded-3xl shadow-2xl flex flex-col justify-end">
+<!-- Background Dimmed & Blurred Home Library (Top 22% visible) -->
+<div aria-hidden="true" class="absolute inset-0 z-0 pointer-events-none select-none overflow-hidden">
+<div class="px-margin pt-space-lg space-y-space-md opacity-40 blur-[3px] scale-[0.98] origin-top">
+<!-- Faint App Header -->
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-space-sm">
+<div class="w-8 h-8 rounded-lg bg-surface-container-high flex items-center justify-center">
+<span class="material-symbols-outlined text-primary text-[18px]">neurology</span>
+</div>
+<span class="font-title-lg text-title-lg text-on-surface">Mindy</span>
+</div>
+<div class="px-space-sm py-space-xs rounded-full bg-surface-container-high font-label-sm text-label-sm text-secondary">
+            TIER 4
+          </div>
+</div>
+<!-- Faint Library Cards -->
+<div class="grid grid-cols-2 gap-space-sm">
+<div class="h-24 rounded-xl bg-surface-container-low p-space-sm flex flex-col justify-between">
+<span class="material-symbols-outlined text-secondary text-[20px]">bolt</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">Peripheral Pulse</span>
+</div>
+<div class="h-24 rounded-xl bg-surface-container-low p-space-sm flex flex-col justify-between">
+<span class="material-symbols-outlined text-primary text-[20px]">memory</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">Thread Recall</span>
+</div>
+</div>
+</div>
+<!-- Frosted Abyssal Scrim -->
+<div class="absolute inset-0 bg-surface/65 backdrop-blur-md"></div>
+</div>
+<!-- Machined 3D Modal Bottom Sheet -->
+<section aria-describedby="sheet-subtitle" aria-labelledby="sheet-heading" aria-modal="true" class="machined-sheet relative z-10 w-full rounded-t-3xl px-margin pt-space-sm pb-space-xl flex flex-col" role="dialog">
+<!-- Subtle Perspective Spatial Grid Sheen -->
+<div aria-hidden="true" class="spatial-grid-sheen absolute inset-0 rounded-t-3xl pointer-events-none"></div>
+<!-- Centered Brushed Silver Grab Handle -->
+<div class="relative z-10 flex justify-center pt-space-xs pb-space-md">
+<div class="grab-handle w-11 h-1.5 rounded-full"></div>
+</div>
+<!-- Sheet Header Block -->
+<div class="relative z-10 flex flex-col items-start">
+<!-- Eyebrow Pill -->
+<div class="eyebrow-pill inline-flex items-center gap-1.5 px-3 py-1 rounded-full mb-space-sm">
+<span class="material-symbols-outlined text-[15px]" style="font-variation-settings: 'FILL' 1;">psychology</span>
+<span class="font-label-sm text-label-sm font-semibold tracking-wider">DELAYED MEMORY RECALL</span>
+</div>
+<!-- Heading & Progress Counter Row -->
+<div class="w-full flex items-center justify-between gap-space-sm mb-1">
+<h1 class="font-headline-md text-headline-md text-on-surface tracking-tight" id="sheet-heading">
+            Market Run List
+          </h1>
+<div aria-live="polite" class="counter-chip px-2.5 py-1 rounded-lg font-label-sm text-label-sm tabular-nums shrink-0" id="selection-counter">
+            3 / 4 Selected
+          </div>
+</div>
+<!-- Subtitle -->
+<p class="font-body-md text-body-md text-on-surface-variant mb-space-lg" id="sheet-subtitle">
+          Select the 4 items locked in your thread earlier.
+        </p>
+</div>
+<!-- 2x4 Grid of 8 Tactile 3D Machined Choice Tiles -->
+<div aria-label="Market Run List items" class="relative z-10 grid grid-cols-2 gap-3 mb-space-lg" id="tile-grid" role="group">
+<!-- Selected Tile 1: Oats -->
+<button aria-pressed="true" class="choice-tile focus-gold min-h-[56px] rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-left" type="button">
+<span class="font-title-md text-title-md font-semibold">Oats</span>
+<span class="tile-check material-symbols-outlined text-[20px] text-primary shrink-0" style="font-variation-settings: 'FILL' 1;">check_circle</span>
+</button>
+<!-- Unselected Tile 2: Almonds -->
+<button aria-pressed="false" class="choice-tile focus-gold min-h-[56px] rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-left" type="button">
+<span class="font-title-md text-title-md font-medium">Almonds</span>
+<span class="tile-check material-symbols-outlined text-[20px] text-primary shrink-0 hidden" style="font-variation-settings: 'FILL' 1;">check_circle</span>
+</button>
+<!-- Selected Tile 3: Matcha -->
+<button aria-pressed="true" class="choice-tile focus-gold min-h-[56px] rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-left" type="button">
+<span class="font-title-md text-title-md font-semibold">Matcha</span>
+<span class="tile-check material-symbols-outlined text-[20px] text-primary shrink-0" style="font-variation-settings: 'FILL' 1;">check_circle</span>
+</button>
+<!-- Unselected Tile 4: Olive Oil -->
+<button aria-pressed="false" class="choice-tile focus-gold min-h-[56px] rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-left" type="button">
+<span class="font-title-md text-title-md font-medium">Olive Oil</span>
+<span class="tile-check material-symbols-outlined text-[20px] text-primary shrink-0 hidden" style="font-variation-settings: 'FILL' 1;">check_circle</span>
+</button>
+<!-- Unselected Tile 5: Blueberries -->
+<button aria-pressed="false" class="choice-tile focus-gold min-h-[56px] rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-left" type="button">
+<span class="font-title-md text-title-md font-medium">Blueberries</span>
+<span class="tile-check material-symbols-outlined text-[20px] text-primary shrink-0 hidden" style="font-variation-settings: 'FILL' 1;">check_circle</span>
+</button>
+<!-- Selected Tile 6: Walnuts -->
+<button aria-pressed="true" class="choice-tile focus-gold min-h-[56px] rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-left" type="button">
+<span class="font-title-md text-title-md font-semibold">Walnuts</span>
+<span class="tile-check material-symbols-outlined text-[20px] text-primary shrink-0" style="font-variation-settings: 'FILL' 1;">check_circle</span>
+</button>
+<!-- Unselected Tile 7: Ginger -->
+<button aria-pressed="false" class="choice-tile focus-gold min-h-[56px] rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-left" type="button">
+<span class="font-title-md text-title-md font-medium">Ginger</span>
+<span class="tile-check material-symbols-outlined text-[20px] text-primary shrink-0 hidden" style="font-variation-settings: 'FILL' 1;">check_circle</span>
+</button>
+<!-- Unselected Tile 8: Sourdough -->
+<button aria-pressed="false" class="choice-tile focus-gold min-h-[56px] rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-left" type="button">
+<span class="font-title-md text-title-md font-medium">Sourdough</span>
+<span class="tile-check material-symbols-outlined text-[20px] text-primary shrink-0 hidden" style="font-variation-settings: 'FILL' 1;">check_circle</span>
+</button>
+</div>
+<!-- Bottom Full-Width 3D Beveled Gold-Amber-Orange Pill CTA -->
+<button class="cta-molten focus-gold relative z-10 w-full py-3.5 px-space-lg rounded-full font-title-md text-title-md font-bold tracking-tight flex items-center justify-center gap-2" id="check-recall-btn" type="button">
+<span>Check Delayed Recall</span>
+</button>
+</section>
+</div>
+<script>
+    (function () {
+      const grid = document.getElementById('tile-grid');
+      const counter = document.getElementById('selection-counter');
+      const tiles = Array.from(grid.querySelectorAll('.choice-tile'));
+
+      function updateCounter() {
+        const selectedCount = tiles.filter(t => t.getAttribute('aria-pressed') === 'true').length;
+        counter.textContent = `${selectedCount} / 4 Selected`;
+      }
+
+      tiles.forEach(tile => {
+        tile.addEventListener('click', () => {
+          const isPressed = tile.getAttribute('aria-pressed') === 'true';
+          const nextState = !isPressed;
+          tile.setAttribute('aria-pressed', String(nextState));
+
+          const label = tile.querySelector('span:first-child');
+          const checkIcon = tile.querySelector('.tile-check');
+
+          if (nextState) {
+            label.classList.remove('font-medium');
+            label.classList.add('font-semibold');
+            checkIcon.classList.remove('hidden');
+          } else {
+            label.classList.remove('font-semibold');
+            label.classList.add('font-medium');
+            checkIcon.classList.add('hidden');
+          }
+
+          updateCounter();
+        });
+      });
+    })();
+  </script>
+</body></html>

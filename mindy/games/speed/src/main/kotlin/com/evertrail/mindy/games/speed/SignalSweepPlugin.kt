@@ -1,0 +1,540 @@
+package com.evertrail.mindy.games.speed
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.evertrail.mindy.core.designsystem.LocalMindyPalette
+import com.evertrail.mindy.core.designsystem.MindyBodyFont
+import com.evertrail.mindy.core.designsystem.MindyColors
+import com.evertrail.mindy.core.designsystem.MindyDisplayFont
+import com.evertrail.mindy.core.neuro.AdaptiveStaircase
+import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.GameId
+import com.evertrail.mindy.core.neuro.TelemetryCalculator
+import com.evertrail.mindy.core.neuro.TrialEvent
+import com.evertrail.mindy.core.sensory.SensoryBridge
+import com.evertrail.mindy.engine.gamehost.BrainGamePlugin
+import com.evertrail.mindy.engine.gamehost.GameController
+import com.evertrail.mindy.engine.gamehost.GameHudState
+import com.evertrail.mindy.engine.gamehost.GameModeOption
+import com.evertrail.mindy.engine.gamehost.GameSummary
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.random.Random
+
+private enum class SweepGlyph { CHEVRON_UP, CHEVRON_DOWN, CHEVRON_LEFT, CHEVRON_RIGHT, TRIANGLE_UP, TRIANGLE_DOWN, RING }
+
+private data class SweepTile(
+    val id: Int,
+    val glyph: SweepGlyph,
+    val isCyan: Boolean,
+    val isTarget: Boolean,
+    val isSwept: Boolean = false,
+    val isErrorFlash: Boolean = false,
+)
+
+private data class SignalSweepState(
+    val tiles: List<SweepTile> = emptyList(),
+    val targetGlyph: SweepGlyph = SweepGlyph.CHEVRON_UP,
+    val targetTotal: Int = 3,
+    val targetFound: Int = 0,
+    val round: Int = 1,
+    val totalRounds: Int = 8,
+    val elapsedMs: Long = 0L,
+    val medianRtMs: Long = 0L,
+    val modeLabel: String = "Conjunction Mode",
+)
+
+private class SignalSweepController(
+    private val modeId: String,
+    private val staircase: AdaptiveStaircase,
+    private val sensory: SensoryBridge,
+    private val baselineLatencyMs: Long,
+) : GameController {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val gridSize = 20 // 4x5
+    private val totalRounds = 8
+    private val trials = mutableListOf<TrialEvent>()
+    private var paused = false
+    private var finished = false
+    private var roundStartMs = 0L
+    private var lastTapMs = 0L
+    private var sessionStartMs = 0L
+    private var timerJob: Job? = null
+
+    private val _state = MutableStateFlow(
+        SignalSweepState(
+            totalRounds = totalRounds,
+            modeLabel = if (modeId == "popout") "Feature Pop-Out" else "Conjunction Mode",
+        ),
+    )
+    val state: StateFlow<SignalSweepState> = _state.asStateFlow()
+
+    private val _hudState = MutableStateFlow(GameHudState(progressLabel = "Round 1/$totalRounds", currentTier = staircase.currentTier))
+    override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
+
+    private val _summary = MutableStateFlow<GameSummary?>(null)
+    override val summary: StateFlow<GameSummary?> = _summary.asStateFlow()
+
+    override fun start() {
+        paused = false
+        finished = false
+        sessionStartMs = System.currentTimeMillis()
+        generateRound(1)
+        startTimer()
+    }
+
+    override fun pause() {
+        paused = true
+    }
+
+    override fun resume() {
+        if (finished) return
+        paused = false
+        lastTapMs = System.currentTimeMillis()
+    }
+
+    override fun stop() {
+        finished = true
+        timerJob?.cancel()
+        scope.cancel()
+    }
+
+    private fun startTimer() {
+        timerJob?.cancel()
+        timerJob = scope.launch {
+            while (!finished) {
+                delay(200L)
+                if (!paused) {
+                    val elapsed = (System.currentTimeMillis() - sessionStartMs).coerceAtLeast(0L)
+                    _state.value = _state.value.copy(elapsedMs = elapsed)
+                }
+            }
+        }
+    }
+
+    private fun generateRound(roundNum: Int) {
+        val tier = staircase.currentTier
+        val targetCount = (2 + (tier / 2)).coerceIn(2, 5)
+        val conjunction = modeId != "popout" || tier >= 4
+        val targetGlyph = SweepGlyph.CHEVRON_UP
+        val targetIndices = (0 until gridSize).shuffled().take(targetCount).toSet()
+        val distractorGlyphs = SweepGlyph.entries.filter { it != targetGlyph }
+
+        val tiles = (0 until gridSize).map { idx ->
+            if (idx in targetIndices) {
+                SweepTile(
+                    id = idx,
+                    glyph = targetGlyph,
+                    isCyan = true,
+                    isTarget = true,
+                )
+            } else {
+                val glyph = distractorGlyphs.random()
+                val sameColorDistractor = conjunction && Random.nextFloat() < (0.35f + tier * 0.05f).coerceAtMost(0.75f)
+                SweepTile(
+                    id = idx,
+                    glyph = glyph,
+                    isCyan = sameColorDistractor,
+                    isTarget = false,
+                )
+            }
+        }
+
+        roundStartMs = System.currentTimeMillis()
+        lastTapMs = roundStartMs
+        _state.value = _state.value.copy(
+            tiles = tiles,
+            targetGlyph = targetGlyph,
+            targetTotal = targetCount,
+            targetFound = 0,
+            round = roundNum,
+        )
+        pushHud(roundNum)
+    }
+
+    fun onTileTap(tileId: Int) {
+        if (paused || finished) return
+        val cur = _state.value
+        val tile = cur.tiles.getOrNull(tileId) ?: return
+        if (tile.isSwept) return
+
+        val now = System.currentTimeMillis()
+        val rt = (now - lastTapMs - baselineLatencyMs).coerceAtLeast(80L)
+        lastTapMs = now
+
+        if (tile.isTarget) {
+            sensory.onHit()
+            staircase.recordTrial(true)
+            trials.add(
+                TrialEvent(
+                    isCorrect = true,
+                    reactionTimeMs = rt,
+                    difficultyTier = staircase.currentTier,
+                    timestampMs = now,
+                ),
+            )
+            val updated = cur.tiles.map { if (it.id == tileId) it.copy(isSwept = true) else it }
+            val newFound = cur.targetFound + 1
+            val median = TelemetryCalculator.medianReactionTimeMs(trials)
+            _state.value = cur.copy(tiles = updated, targetFound = newFound, medianRtMs = median)
+
+            if (newFound >= cur.targetTotal) {
+                scope.launch {
+                    delay(260L)
+                    if (finished) return@launch
+                    if (cur.round >= totalRounds) {
+                        finishSession()
+                    } else {
+                        generateRound(cur.round + 1)
+                    }
+                }
+            } else {
+                pushHud(cur.round)
+            }
+        } else {
+            sensory.onError()
+            staircase.recordTrial(false)
+            trials.add(
+                TrialEvent(
+                    isCorrect = false,
+                    reactionTimeMs = rt,
+                    isLureTrial = tile.isCyan,
+                    difficultyTier = staircase.currentTier,
+                    timestampMs = now,
+                ),
+            )
+            val flashed = cur.tiles.map { if (it.id == tileId) it.copy(isErrorFlash = true) else it }
+            _state.value = cur.copy(tiles = flashed)
+            pushHud(cur.round)
+            scope.launch {
+                delay(240L)
+                _state.value = _state.value.copy(
+                    tiles = _state.value.tiles.map { if (it.id == tileId) it.copy(isErrorFlash = false) else it },
+                )
+            }
+        }
+    }
+
+    private fun pushHud(roundNum: Int) {
+        val acc = if (trials.isEmpty()) 100 else (staircase.overallAccuracy * 100f).roundToInt()
+        _hudState.value = GameHudState(
+            progressLabel = "Round $roundNum / $totalRounds",
+            progressFraction = ((roundNum - 1).toFloat() / totalRounds).coerceIn(0f, 1f),
+            currentTier = staircase.currentTier,
+            accuracyPercent = acc,
+        )
+    }
+
+    private fun finishSession() {
+        finished = true
+        timerJob?.cancel()
+        val median = TelemetryCalculator.medianReactionTimeMs(trials)
+        val acc = staircase.overallAccuracy
+        _hudState.value = GameHudState(
+            progressLabel = "Complete",
+            progressFraction = 1f,
+            currentTier = staircase.currentTier,
+            accuracyPercent = (acc * 100f).roundToInt(),
+            isFinished = true,
+        )
+        _summary.value = GameSummary(
+            gameId = GameId.SIGNAL_SWEEP,
+            modeLabel = if (modeId == "popout") "Feature Pop-Out" else "Conjunction Sweep",
+            accuracy = acc,
+            medianRtMs = median,
+            endTier = staircase.currentTier,
+            trials = trials.toList(),
+            customMetricLabel = "MEDIAN SWEEP RT",
+            customMetricValue = "${median} ms",
+        )
+    }
+}
+
+class SignalSweepPlugin @Inject constructor() : BrainGamePlugin {
+    override val id: GameId = GameId.SIGNAL_SWEEP
+    override val title: String = "Signal Sweep"
+    override val category: CognitiveCategory = CognitiveCategory.SPEED
+    override val accentColor: Color = MindyColors.SpeedCyan
+    override val instructionSummary: String =
+        "Scan the 4×5 grid and tap every cyan upward chevron-ring target as rapidly as possible while ignoring rotated and color-matched distractors."
+    override val modes: List<GameModeOption> = listOf(
+        GameModeOption("standard", "Conjunction Sweep", "Color + orientation distractors scale adaptively."),
+        GameModeOption("popout", "Feature Pop-Out", "High-contrast speed warmup before conjunction rounds."),
+    )
+
+    @Composable
+    override fun CardPreviewGlyph(modifier: Modifier) {
+        Canvas(modifier = modifier) {
+            val c = Offset(size.width / 2f, size.height / 2f)
+            val r = size.minDimension * 0.36f
+            drawCircle(color = accentColor, radius = r, center = c, style = Stroke(width = 2.dp.toPx()))
+            val path = Path().apply {
+                moveTo(c.x - r * 0.42f, c.y + r * 0.14f)
+                lineTo(c.x, c.y - r * 0.32f)
+                lineTo(c.x + r * 0.42f, c.y + r * 0.14f)
+            }
+            drawPath(path, color = accentColor, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+    }
+
+    override fun createController(
+        modeId: String,
+        initialTier: Int,
+        staircase: AdaptiveStaircase,
+        sensory: SensoryBridge,
+        baselineLatencyMs: Long,
+    ): GameController = SignalSweepController(modeId, staircase, sensory, baselineLatencyMs)
+
+    @Composable
+    override fun GameViewport(controller: GameController, modifier: Modifier) {
+        val ctrl = controller as SignalSweepController
+        val state by ctrl.state.collectAsState()
+        val palette = LocalMindyPalette.current
+        val remaining = (state.targetTotal - state.targetFound).coerceAtLeast(0)
+
+        Column(
+            modifier = modifier
+                .fillMaxSize()
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Spacer(Modifier.height(6.dp))
+
+            // Target Reference Pill
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = palette.surfaceCard,
+                border = BorderStroke(1.dp, palette.hairline),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "FIND TARGET",
+                        fontFamily = MindyBodyFont,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 11.sp,
+                        letterSpacing = 0.8.sp,
+                        color = palette.textSecondary,
+                    )
+                    SweepGlyphIcon(
+                        glyph = state.targetGlyph,
+                        color = palette.speedCyan,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Text(
+                        text = "$remaining / ${state.targetTotal} remaining",
+                        fontFamily = MindyBodyFont,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 12.sp,
+                        color = palette.textPrimary,
+                    )
+                }
+            }
+
+            // 4x5 Grid
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                for (row in 0 until 5) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        for (col in 0 until 4) {
+                            val tile = state.tiles.getOrNull(row * 4 + col)
+                            if (tile != null) {
+                                val tileBg = when {
+                                    tile.isSwept -> palette.speedCyan.copy(alpha = 0.14f)
+                                    tile.isErrorFlash -> palette.signalCoral.copy(alpha = 0.18f)
+                                    else -> palette.surfaceCard
+                                }
+                                val tileBorder = when {
+                                    tile.isSwept -> palette.speedCyan.copy(alpha = 0.65f)
+                                    tile.isErrorFlash -> palette.signalCoral
+                                    else -> palette.hairline
+                                }
+                                val glyphColor = when {
+                                    tile.isSwept -> palette.speedCyan.copy(alpha = 0.72f)
+                                    tile.isCyan -> palette.speedCyan
+                                    else -> palette.textMuted.copy(alpha = 0.82f)
+                                }
+                                Surface(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .aspectRatio(1f)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                        ) { ctrl.onTileTap(tile.id) },
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = tileBg,
+                                    border = BorderStroke(if (tile.isSwept || tile.isErrorFlash) 1.5.dp else 1.dp, tileBorder),
+                                ) {
+                                    Box(modifier = Modifier.fillMaxSize()) {
+                                        SweepGlyphIcon(
+                                            glyph = tile.glyph,
+                                            color = glyphColor,
+                                            modifier = Modifier
+                                                .size(28.dp)
+                                                .align(Alignment.Center),
+                                        )
+                                        if (tile.isSwept) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .padding(6.dp)
+                                                    .size(16.dp)
+                                                    .clip(CircleShape)
+                                                    .background(palette.speedCyan),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Check,
+                                                    contentDescription = null,
+                                                    tint = palette.canvas,
+                                                    modifier = Modifier.size(11.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Bottom Minimal Telemetry Footer
+            val rtLabel = if (state.medianRtMs > 0L) "${state.medianRtMs} ms" else "—"
+            Text(
+                text = "Median RT · $rtLabel   ·   ${state.modeLabel}",
+                fontFamily = MindyDisplayFont,
+                fontWeight = FontWeight.Medium,
+                fontSize = 12.sp,
+                color = palette.textMuted,
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SweepGlyphIcon(
+    glyph: SweepGlyph,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier) {
+        val c = Offset(size.width / 2f, size.height / 2f)
+        val r = size.minDimension * 0.42f
+        val stroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        when (glyph) {
+            SweepGlyph.RING -> {
+                drawCircle(color = color, radius = r, center = c, style = stroke)
+            }
+            SweepGlyph.TRIANGLE_UP -> {
+                val p = Path().apply {
+                    moveTo(c.x, c.y - r)
+                    lineTo(c.x + r * 0.92f, c.y + r * 0.8f)
+                    lineTo(c.x - r * 0.92f, c.y + r * 0.8f)
+                    close()
+                }
+                drawPath(p, color = color, style = stroke)
+            }
+            SweepGlyph.TRIANGLE_DOWN -> {
+                val p = Path().apply {
+                    moveTo(c.x, c.y + r)
+                    lineTo(c.x + r * 0.92f, c.y - r * 0.8f)
+                    lineTo(c.x - r * 0.92f, c.y - r * 0.8f)
+                    close()
+                }
+                drawPath(p, color = color, style = stroke)
+            }
+            SweepGlyph.CHEVRON_UP,
+            SweepGlyph.CHEVRON_DOWN,
+            SweepGlyph.CHEVRON_LEFT,
+            SweepGlyph.CHEVRON_RIGHT,
+            -> {
+                drawCircle(color = color, radius = r, center = c, style = stroke)
+                val angleDeg = when (glyph) {
+                    SweepGlyph.CHEVRON_UP -> -90.0
+                    SweepGlyph.CHEVRON_RIGHT -> 0.0
+                    SweepGlyph.CHEVRON_DOWN -> 90.0
+                    else -> 180.0
+                }
+                val rad = angleDeg * PI / 180.0
+                val leftRad = (angleDeg + 135.0) * PI / 180.0
+                val rightRad = (angleDeg - 135.0) * PI / 180.0
+                val tip = Offset(c.x + (r * 0.44f * cos(rad)).toFloat(), c.y + (r * 0.44f * sin(rad)).toFloat())
+                val arm1 = Offset(c.x + (r * 0.46f * cos(leftRad)).toFloat(), c.y + (r * 0.46f * sin(leftRad)).toFloat())
+                val arm2 = Offset(c.x + (r * 0.46f * cos(rightRad)).toFloat(), c.y + (r * 0.46f * sin(rightRad)).toFloat())
+                val p = Path().apply {
+                    moveTo(arm1.x, arm1.y)
+                    lineTo(tip.x, tip.y)
+                    lineTo(arm2.x, arm2.y)
+                }
+                drawPath(p, color = color, style = stroke)
+            }
+        }
+    }
+}

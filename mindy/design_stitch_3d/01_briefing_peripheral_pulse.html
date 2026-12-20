@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Mindy — Game Briefing (Peripheral Pulse)</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Plus+Jakarta+Sans:wght@600;700;800&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "surface": "#071325",
+            "surface-tint": "#ffb95f",
+            "on-error": "#690005",
+            "surface-container-highest": "#2a3548",
+            "surface-variant": "#2a3548",
+            "surface-container-high": "#1f2a3d",
+            "secondary-container": "#00cbe6",
+            "surface-container-low": "#101c2e",
+            "surface-container": "#142032",
+            "primary": "#ffc174",
+            "inverse-on-surface": "#253144",
+            "inverse-surface": "#d7e3fc",
+            "primary-fixed": "#ffddb8",
+            "secondary-fixed": "#a2eeff",
+            "primary-container": "#f59e0b",
+            "outline-variant": "#534434",
+            "on-secondary-fixed": "#001f25",
+            "error-container": "#93000a",
+            "inverse-primary": "#855300",
+            "on-primary-container": "#613b00",
+            "background": "#071325",
+            "on-tertiary-container": "#434444",
+            "on-tertiary": "#2f3131",
+            "surface-container-lowest": "#030e20",
+            "on-primary": "#472a00",
+            "secondary": "#5de6ff",
+            "on-secondary-container": "#00515d",
+            "outline": "#a08e7a",
+            "surface-bright": "#2e394d",
+            "on-error-container": "#ffdad6",
+            "on-secondary": "#00363e",
+            "on-tertiary-fixed": "#1a1c1c",
+            "tertiary-container": "#b1b1b1",
+            "on-primary-fixed": "#2a1700",
+            "on-secondary-fixed-variant": "#004e5a",
+            "tertiary": "#cdcccc",
+            "secondary-fixed-dim": "#2fd9f4",
+            "tertiary-fixed": "#e3e2e2",
+            "on-tertiary-fixed-variant": "#464747",
+            "surface-dim": "#071325",
+            "on-surface-variant": "#d8c3ad",
+            "tertiary-fixed-dim": "#c6c6c6",
+            "error": "#ffb4ab",
+            "on-surface": "#d7e3fc",
+            "on-background": "#d7e3fc",
+            "primary-fixed-dim": "#ffb95f",
+            "on-primary-fixed-variant": "#653e00"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "space-lg": "1.5rem",
+            "space-md": "1rem",
+            "space-xl": "2rem",
+            "space-xs": "0.25rem",
+            "space-sm": "0.5rem",
+            "margin": "1.25rem",
+            "gutter": "1rem"
+          },
+          "fontFamily": {
+            "display-lg": ["Plus Jakarta Sans"],
+            "label-lg": ["Inter"],
+            "headline-md": ["Plus Jakarta Sans"],
+            "body-md": ["Inter"],
+            "title-lg": ["Plus Jakarta Sans"],
+            "title-md": ["Inter"],
+            "headline-lg": ["Plus Jakarta Sans"],
+            "headline-sm": ["Plus Jakarta Sans"],
+            "display-lg-mobile": ["Plus Jakarta Sans"],
+            "label-sm": ["Inter"],
+            "body-lg": ["Inter"]
+          },
+          "fontSize": {
+            "display-lg": ["40px", { "lineHeight": "48px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "label-lg": ["14px", { "lineHeight": "18px", "letterSpacing": "0.01em", "fontWeight": "600" }],
+            "headline-md": ["24px", { "lineHeight": "30px", "letterSpacing": "-0.01em", "fontWeight": "700" }],
+            "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "title-lg": ["18px", { "lineHeight": "24px", "fontWeight": "600" }],
+            "title-md": ["16px", { "lineHeight": "22px", "fontWeight": "600" }],
+            "headline-lg": ["28px", { "lineHeight": "34px", "letterSpacing": "-0.01em", "fontWeight": "700" }],
+            "headline-sm": ["20px", { "lineHeight": "26px", "fontWeight": "600" }],
+            "display-lg-mobile": ["32px", { "lineHeight": "38px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "label-sm": ["12px", { "lineHeight": "16px", "letterSpacing": "0.02em", "fontWeight": "500" }],
+            "body-lg": ["16px", { "lineHeight": "24px", "fontWeight": "400" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    :root {
+      color-scheme: dark;
+    }
+
+    body {
+      background-color: #0A1628;
+      font-family: 'Inter', sans-serif;
+      overflow-x: hidden;
+    }
+
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Focus-visible accessibility ring */
+    *:focus-visible {
+      outline: 2px solid #FFD700 !important;
+      outline-offset: 2px !important;
+    }
+
+    /* 3D Machined Spatial Plinths */
+    .machined-plinth {
+      background: linear-gradient(180deg, #16355C 0%, #001F3F 100%);
+      border-top: 1px solid rgba(192, 192, 192, 0.42);
+      box-shadow:
+        0 2px 6px rgba(0, 0, 0, 0.8),
+        0 12px 28px rgba(0, 0, 0, 0.65),
+        inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    }
+
+    .machined-plinth-selected {
+      background: linear-gradient(180deg, #1a3e6b 0%, #022548 100%);
+      border-top: 1px solid rgba(255, 215, 0, 0.78);
+      box-shadow:
+        0 2px 6px rgba(0, 0, 0, 0.85),
+        0 14px 30px rgba(0, 0, 0, 0.7),
+        0 0 18px rgba(34, 211, 238, 0.16),
+        inset 0 1px 0 rgba(34, 211, 238, 0.35);
+    }
+
+    .machined-button {
+      background: linear-gradient(180deg, #16355C 0%, #001F3F 100%);
+      border-top: 1px solid rgba(192, 192, 192, 0.45);
+      box-shadow:
+        0 3px 8px rgba(0, 0, 0, 0.8),
+        0 10px 20px rgba(0, 0, 0, 0.55),
+        inset 0 1px 0 rgba(255, 255, 255, 0.15);
+    }
+
+    .machined-button:active {
+      transform: scale(0.95) translateY(1px);
+      box-shadow:
+        0 1px 3px rgba(0, 0, 0, 0.85),
+        0 4px 10px rgba(0, 0, 0, 0.5);
+    }
+
+    /* Molten Amber-Gold Primary CTA */
+    .cta-molten-gold {
+      background: linear-gradient(180deg, #FFD700 0%, #F59E0B 52%, #EA580C 100%);
+      border-top: 1px solid rgba(255, 255, 255, 0.65);
+      box-shadow:
+        0 4px 10px rgba(0, 0, 0, 0.75),
+        0 12px 28px rgba(234, 88, 12, 0.45),
+        inset 0 1px 1px rgba(255, 255, 255, 0.5);
+    }
+
+    .cta-molten-gold:active {
+      transform: scale(0.97) translateY(2px);
+      box-shadow:
+        0 2px 5px rgba(0, 0, 0, 0.85),
+        0 6px 14px rgba(234, 88, 12, 0.35);
+    }
+
+    /* Hero Circular Plinth & Glossy Emblem Tile */
+    .hero-circular-plinth {
+      background: radial-gradient(circle at 50% 25%, #1d4473 0%, #09203d 68%, #041226 100%);
+      border-top: 1px solid rgba(192, 192, 192, 0.48);
+      box-shadow:
+        0 10px 24px rgba(0, 0, 0, 0.85),
+        0 0 36px rgba(34, 211, 238, 0.14),
+        inset 0 2px 4px rgba(255, 255, 255, 0.14);
+    }
+
+    .glossy-emblem-tile {
+      background: linear-gradient(160deg, #1b3f6b 0%, #071930 60%, #041021 100%);
+      border-top: 1px solid rgba(192, 192, 192, 0.58);
+      box-shadow:
+        0 12px 24px rgba(0, 0, 0, 0.85),
+        0 0 22px rgba(34, 211, 238, 0.25),
+        inset 0 1px 1px rgba(255, 255, 255, 0.28);
+    }
+
+    /* Perspective-Tilted Spatial Grid Floor */
+    .perspective-grid-floor {
+      transform: perspective(650px) rotateX(62deg);
+      transform-origin: center bottom;
+      background-image:
+        linear-gradient(to right, rgba(34, 211, 238, 0.16) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(34, 211, 238, 0.16) 1px, transparent 1px);
+      background-size: 36px 36px;
+      mask-image: radial-gradient(ellipse at 50% 65%, rgba(0, 0, 0, 0.9) 15%, transparent 75%);
+      -webkit-mask-image: radial-gradient(ellipse at 50% 65%, rgba(0, 0, 0, 0.9) 15%, transparent 75%);
+    }
+
+    /* Parallax Depth Layers */
+    .parallax-layer {
+      will-change: transform;
+      transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    @keyframes pulseBeacon {
+      0%, 100% {
+        opacity: 0.75;
+        transform: scale(1);
+      }
+      50% {
+        opacity: 1;
+        transform: scale(1.18);
+      }
+    }
+
+    .beacon-pulse {
+      animation: pulseBeacon 2.4s ease-in-out infinite;
+    }
+
+    /* Reduced Motion Accessibility Fallback */
+    @media (prefers-reduced-motion: reduce) {
+      .parallax-layer {
+        transform: none !important;
+        transition: none !important;
+      }
+      .beacon-pulse {
+        animation: none !important;
+      }
+      .machined-button:active,
+      .cta-molten-gold:active {
+        transform: none !important;
+      }
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="min-h-screen bg-surface text-on-surface flex justify-center selection:bg-secondary/30 selection:text-on-surface">
+<!-- Mobile 390px Frame -->
+<div class="relative w-full max-w-[390px] min-h-screen overflow-hidden flex flex-col justify-between pb-space-lg" id="app-shell">
+<!-- Parallax Layer 1: Background Radial Spotlight -->
+<div aria-hidden="true" class="parallax-layer pointer-events-none absolute inset-0 z-0" data-parallax-depth="0.02">
+<div class="absolute -top-20 left-1/2 -translate-x-1/2 w-[360px] h-[360px] rounded-full opacity-55 blur-3xl" style="background: radial-gradient(circle, rgba(34,211,238,0.22) 0%, rgba(245,158,11,0.12) 42%, transparent 72%);"></div>
+</div>
+<!-- Parallax Layer 2: Perspective-Tilted Spatial Grid Floor -->
+<div aria-hidden="true" class="parallax-layer pointer-events-none absolute inset-x-0 bottom-0 h-[340px] z-0 overflow-hidden" data-parallax-depth="0.04">
+<div class="perspective-grid-floor w-[160%] -ml-[30%] h-full"></div>
+</div>
+<!-- Parallax Layer 3: Ambient Concentric Rings & Particles -->
+<div aria-hidden="true" class="parallax-layer pointer-events-none absolute top-[108px] left-1/2 -translate-x-1/2 w-[260px] h-[260px] z-0 flex items-center justify-center" data-parallax-depth="0.06">
+<div class="w-[230px] h-[230px] rounded-full border border-secondary/15"></div>
+<div class="absolute w-[180px] h-[180px] rounded-full border border-primary/15"></div>
+<span class="beacon-pulse absolute top-4 right-8 w-1.5 h-1.5 rounded-full bg-secondary shadow-[0_0_8px_#22D3EE]"></span>
+<span class="beacon-pulse absolute bottom-10 left-6 w-1 h-1 rounded-full bg-primary shadow-[0_0_6px_#F59E0B]"></span>
+</div>
+<!-- Top HUD (TopAppBar from Shared Components) -->
+<header class="relative z-20 flex justify-between items-center w-full px-margin py-space-sm pt-space-md bg-transparent">
+<button aria-label="Back" class="machined-button w-10 h-10 rounded-full flex items-center justify-center text-on-surface hover:bg-surface-container-high transition-all duration-150" type="button">
+<span class="material-symbols-outlined text-[20px]">arrow_back</span>
+</button>
+<div class="machined-plinth px-3 py-1 rounded-full flex items-center gap-1.5 border border-secondary/40 shadow-lg">
+<span class="w-1.5 h-1.5 rounded-full bg-secondary shadow-[0_0_6px_#22D3EE]"></span>
+<span class="font-label-sm text-label-sm text-on-surface tracking-wider tabular-nums font-semibold">TIER 4</span>
+</div>
+</header>
+<!-- Main Content -->
+<main class="relative z-10 flex-1 flex flex-col px-margin gap-space-md pt-space-xs">
+<!-- Centerpiece Hero (Parallax Layer 4) -->
+<section class="parallax-layer flex flex-col items-center justify-center pt-space-xs pb-space-xs" data-parallax-depth="0.09">
+<div class="relative flex items-center justify-center">
+<!-- Elliptical Contact Shadow -->
+<div aria-hidden="true" class="absolute -bottom-3 w-36 h-6 rounded-full bg-black/80 blur-md"></div>
+<!-- Lit 3D Circular Plinth -->
+<div class="hero-circular-plinth w-32 h-32 rounded-full flex items-center justify-center">
+<!-- Glossy 3D Rounded-Square Emblem Tile -->
+<div class="glossy-emblem-tile w-[76px] h-[76px] rounded-xl flex items-center justify-center">
+<span class="material-symbols-outlined text-[40px] text-secondary drop-shadow-[0_0_12px_rgba(34,211,238,0.65)]">track_changes</span>
+</div>
+</div>
+</div>
+</section>
+<!-- Title Block -->
+<section class="flex flex-col items-center text-center gap-1">
+<div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-surface-container-low/90 border border-secondary/30 mb-1">
+<span class="beacon-pulse w-2 h-2 rounded-full bg-secondary shadow-[0_0_8px_#22D3EE]"></span>
+<span class="font-label-sm text-label-sm text-secondary tracking-widest uppercase">SPEED</span>
+</div>
+<h1 class="font-display-lg-mobile text-display-lg-mobile text-on-surface tracking-tight">Peripheral Pulse</h1>
+<p class="font-body-md text-body-md text-tertiary">Useful Field of View (UFOV) Dual-Task</p>
+</section>
+<!-- Machined 3D "HOW TO PLAY" Plinth Card -->
+<section class="machined-plinth rounded-xl p-space-md">
+<h2 class="font-label-sm text-label-sm text-secondary tracking-widest uppercase mb-space-xs">HOW TO PLAY</h2>
+<p class="font-body-md text-body-md text-on-surface/90 leading-relaxed">
+          Identify the central geometric symbol while simultaneously tracking the peripheral cyan beacon flash under adaptive timing.
+        </p>
+</section>
+<!-- "MODE" Section with 2 Selectable 3D Machined Plinth Cards -->
+<section aria-label="Game Mode Selection" class="flex flex-col gap-space-sm">
+<h2 class="font-label-sm text-label-sm text-tertiary tracking-widest uppercase px-1">MODE</h2>
+<div aria-label="Select Mode" class="grid grid-cols-1 gap-space-sm" role="radiogroup">
+<!-- Mode Card 1: Standard UFOV (Selected by default) -->
+<button aria-checked="true" class="mode-card machined-plinth-selected text-left rounded-xl p-space-md transition-all duration-150 flex items-start justify-between gap-space-sm" data-mode="standard" role="radio" type="button">
+<div class="flex flex-col gap-1">
+<div class="flex items-center gap-2">
+<span class="font-title-md text-title-md text-on-surface font-semibold">Standard UFOV</span>
+<span class="mode-badge px-2 py-0.5 rounded-full bg-secondary/15 text-secondary font-label-sm text-label-sm tabular-nums">ACTIVE</span>
+</div>
+<p class="font-body-md text-body-md text-tertiary">Balanced dual-task flash duration with adaptive staircase.</p>
+</div>
+<span class="mode-indicator mt-1 w-4 h-4 rounded-full border-2 border-secondary bg-secondary/25 flex items-center justify-center shrink-0">
+<span class="w-2 h-2 rounded-full bg-secondary"></span>
+</span>
+</button>
+<!-- Mode Card 2: Distractor Storm (Unselected) -->
+<button aria-checked="false" class="mode-card machined-plinth text-left rounded-xl p-space-md transition-all duration-150 flex items-start justify-between gap-space-sm" data-mode="storm" role="radio" type="button">
+<div class="flex flex-col gap-1">
+<div class="flex items-center gap-2">
+<span class="font-title-md text-title-md text-on-surface font-semibold">Distractor Storm</span>
+<span class="mode-badge hidden px-2 py-0.5 rounded-full bg-secondary/15 text-secondary font-label-sm text-label-sm tabular-nums">ACTIVE</span>
+</div>
+<p class="font-body-md text-body-md text-tertiary">Adds high-salience decoys across 8 peripheral sockets.</p>
+</div>
+<span class="mode-indicator mt-1 w-4 h-4 rounded-full border-2 border-tertiary/50 flex items-center justify-center shrink-0">
+<span class="w-2 h-2 rounded-full bg-transparent"></span>
+</span>
+</button>
+</div>
+</section>
+</main>
+<!-- Bottom Full-Width CTA -->
+<footer class="relative z-20 px-margin pt-space-md">
+<button class="cta-molten-gold w-full py-3.5 px-space-lg rounded-full flex items-center justify-center gap-2 text-surface font-title-md text-title-md font-bold transition-all duration-150" type="button">
+<span class="material-symbols-outlined text-[22px] text-surface" style="font-variation-settings: 'FILL' 1;">play_arrow</span>
+<span>Start Session</span>
+</button>
+</footer>
+</div>
+<script>
+    (function () {
+      // Mode Card Interactive Selection
+      const modeCards = document.querySelectorAll('.mode-card');
+      modeCards.forEach((card) => {
+        card.addEventListener('click', () => {
+          modeCards.forEach((item) => {
+            const isSelected = item === card;
+            item.setAttribute('aria-checked', String(isSelected));
+            item.classList.toggle('machined-plinth-selected', isSelected);
+            item.classList.toggle('machined-plinth', !isSelected);
+
+            const badge = item.querySelector('.mode-badge');
+            if (badge) badge.classList.toggle('hidden', !isSelected);
+
+            const indicator = item.querySelector('.mode-indicator');
+            const dot = indicator ? indicator.querySelector('span') : null;
+            if (indicator && dot) {
+              indicator.className = isSelected
+                ? 'mode-indicator mt-1 w-4 h-4 rounded-full border-2 border-secondary bg-secondary/25 flex items-center justify-center shrink-0'
+                : 'mode-indicator mt-1 w-4 h-4 rounded-full border-2 border-tertiary/50 flex items-center justify-center shrink-0';
+              dot.className = isSelected
+                ? 'w-2 h-2 rounded-full bg-secondary'
+                : 'w-2 h-2 rounded-full bg-transparent';
+            }
+          });
+        });
+      });
+
+      // Subtle 4-Layer Parallax (Disabled when prefers-reduced-motion is active)
+      const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (!prefersReducedMotion) {
+        const layers = document.querySelectorAll('[data-parallax-depth]');
+        const shell = document.getElementById('app-shell');
+
+        const applyParallax = (nx, ny) => {
+          layers.forEach((layer) => {
+            const depth = parseFloat(layer.getAttribute('data-parallax-depth') || '0');
+            const tx = (nx * depth * 180).toFixed(2);
+            const ty = (ny * depth * 180).toFixed(2);
+            layer.style.transform = `translate3d(${tx}px, ${ty}px, 0)`;
+          });
+        };
+
+        shell.addEventListener('pointermove', (e) => {
+          const rect = shell.getBoundingClientRect();
+          const nx = (e.clientX - rect.left) / rect.width - 0.5;
+          const ny = (e.clientY - rect.top) / rect.height - 0.5;
+          applyParallax(nx, ny);
+        });
+
+        shell.addEventListener('pointerleave', () => {
+          applyParallax(0, 0);
+        });
+      }
+    })();
+  </script>
+</body></html>

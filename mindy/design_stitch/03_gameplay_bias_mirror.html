@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport"/>
+<title>Bias Mirror — Mindy</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Plus+Jakarta+Sans:wght@500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "inverse-primary": "#006877",
+            "tertiary-fixed-dim": "#ffb95f",
+            "secondary": "#cebdff",
+            "tertiary-container": "#ffb147",
+            "on-tertiary-fixed-variant": "#653e00",
+            "surface": "#11131a",
+            "surface-container": "#1d1f26",
+            "on-secondary-fixed-variant": "#4f319c",
+            "background": "#11131a",
+            "surface-dim": "#11131a",
+            "primary-container": "#22d3ee",
+            "on-surface-variant": "#bbc9cd",
+            "on-error-container": "#ffdad6",
+            "outline": "#859397",
+            "primary-fixed-dim": "#2fd9f4",
+            "surface-bright": "#373940",
+            "surface-container-high": "#282a31",
+            "error": "#ffb4ab",
+            "tertiary": "#ffd6a7",
+            "on-error": "#690005",
+            "on-secondary-fixed": "#21005e",
+            "inverse-on-surface": "#2e3037",
+            "primary": "#8aebff",
+            "on-tertiary-container": "#704500",
+            "on-surface": "#e1e2eb",
+            "surface-container-low": "#191b22",
+            "tertiary-fixed": "#ffddb8",
+            "inverse-surface": "#e1e2eb",
+            "on-tertiary-fixed": "#2a1700",
+            "outline-variant": "#3c494c",
+            "on-primary-container": "#005763",
+            "secondary-fixed-dim": "#cebdff",
+            "on-background": "#e1e2eb",
+            "on-primary": "#00363e",
+            "on-secondary-container": "#bea8ff",
+            "on-tertiary": "#472a00",
+            "on-primary-fixed-variant": "#004e5a",
+            "secondary-container": "#4f319c",
+            "surface-container-highest": "#33353c",
+            "surface-variant": "#33353c",
+            "primary-fixed": "#a2eeff",
+            "surface-container-lowest": "#0c0e14",
+            "surface-tint": "#2fd9f4",
+            "secondary-fixed": "#e8ddff",
+            "on-secondary": "#381385",
+            "on-primary-fixed": "#001f25",
+            "error-container": "#93000a"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "margin": "1.5rem",
+            "space-xl": "2.5rem",
+            "space-lg": "1.5rem",
+            "space-sm": "0.5rem",
+            "gutter": "1rem",
+            "space-xs": "0.25rem",
+            "space-md": "1rem"
+          },
+          "fontFamily": {
+            "headline-lg": [
+              "Plus Jakarta Sans"
+            ],
+            "body-lg": [
+              "Inter"
+            ],
+            "body-sm": [
+              "Inter"
+            ],
+            "label-md": [
+              "Inter"
+            ],
+            "display-lg": [
+              "Plus Jakarta Sans"
+            ],
+            "label-sm": [
+              "Inter"
+            ],
+            "label-lg": [
+              "Inter"
+            ],
+            "display-lg-mobile": [
+              "Plus Jakarta Sans"
+            ],
+            "headline-md": [
+              "Plus Jakarta Sans"
+            ],
+            "headline-sm": [
+              "Plus Jakarta Sans"
+            ],
+            "body-md": [
+              "Inter"
+            ]
+          },
+          "fontSize": {
+            "headline-lg": [
+              "28px",
+              {
+                "lineHeight": "34px",
+                "letterSpacing": "-0.015em",
+                "fontWeight": "600"
+              }
+            ],
+            "body-lg": [
+              "16px",
+              {
+                "lineHeight": "24px",
+                "fontWeight": "400"
+              }
+            ],
+            "body-sm": [
+              "12px",
+              {
+                "lineHeight": "18px",
+                "fontWeight": "400"
+              }
+            ],
+            "label-md": [
+              "12px",
+              {
+                "lineHeight": "16px",
+                "letterSpacing": "0.02em",
+                "fontWeight": "500"
+              }
+            ],
+            "display-lg": [
+              "40px",
+              {
+                "lineHeight": "48px",
+                "letterSpacing": "-0.02em",
+                "fontWeight": "600"
+              }
+            ],
+            "label-sm": [
+              "11px",
+              {
+                "lineHeight": "14px",
+                "letterSpacing": "0.04em",
+                "fontWeight": "600"
+              }
+            ],
+            "label-lg": [
+              "14px",
+              {
+                "lineHeight": "20px",
+                "letterSpacing": "0.01em",
+                "fontWeight": "500"
+              }
+            ],
+            "display-lg-mobile": [
+              "32px",
+              {
+                "lineHeight": "38px",
+                "letterSpacing": "-0.02em",
+                "fontWeight": "600"
+              }
+            ],
+            "headline-md": [
+              "22px",
+              {
+                "lineHeight": "28px",
+                "letterSpacing": "-0.01em",
+                "fontWeight": "600"
+              }
+            ],
+            "headline-sm": [
+              "18px",
+              {
+                "lineHeight": "24px",
+                "letterSpacing": "-0.005em",
+                "fontWeight": "600"
+              }
+            ],
+            "body-md": [
+              "14px",
+              {
+                "lineHeight": "20px",
+                "fontWeight": "400"
+              }
+            ]
+          }
+        },
+      },
+    }
+  </script>
+<style>
+    body {
+      background-color: #07090F;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    .emerald-aura {
+      background: radial-gradient(circle at 50% 50%, rgba(52, 211, 153, 0.16) 0%, rgba(52, 211, 153, 0.05) 38%, rgba(7, 9, 15, 0) 70%);
+    }
+
+    .glass-surface {
+      background: rgba(15, 23, 42, 0.55);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.12);
+    }
+
+    .touch-pad {
+      background: linear-gradient(180deg, rgba(20, 30, 42, 0.72) 0%, rgba(10, 14, 22, 0.88) 100%);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid rgba(255, 255, 255, 0.07);
+      border-top: 1px solid rgba(52, 211, 153, 0.42);
+      box-shadow: inset 0 1px 0 0 rgba(52, 211, 153, 0.22), 0 12px 32px -12px rgba(0, 0, 0, 0.7);
+      transition: transform 140ms cubic-bezier(0.2, 0.8, 0.2, 1), border-color 180ms ease, box-shadow 180ms ease;
+    }
+
+    .touch-pad:hover {
+      border-top-color: rgba(52, 211, 153, 0.75);
+      box-shadow: inset 0 1px 0 0 rgba(52, 211, 153, 0.35), 0 0 28px -6px rgba(52, 211, 153, 0.22);
+    }
+
+    .touch-pad:active, .touch-pad.is-pressed {
+      transform: scale(0.97);
+      border-top-color: rgba(52, 211, 153, 0.95);
+      box-shadow: inset 0 1px 0 0 rgba(52, 211, 153, 0.5), 0 0 32px -4px rgba(52, 211, 153, 0.32);
+    }
+
+    .oscilloscope-sphere {
+      background: radial-gradient(circle at 50% 35%, rgba(22, 34, 44, 0.65) 0%, rgba(9, 13, 20, 0.88) 72%, rgba(7, 9, 15, 0.96) 100%);
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+      box-shadow:
+        inset 0 1px 1px 0 rgba(255, 255, 255, 0.14),
+        inset 0 -12px 28px 0 rgba(52, 211, 153, 0.06),
+        0 0 60px -10px rgba(52, 211, 153, 0.22);
+    }
+
+    @keyframes pulse-ring {
+      0%, 100% {
+        opacity: 0.45;
+        transform: scale(1);
+      }
+      50% {
+        opacity: 0.8;
+        transform: scale(1.015);
+      }
+    }
+
+    .animate-ring-slow {
+      animation: pulse-ring 4s ease-in-out infinite;
+      transform-origin: center;
+    }
+
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="text-on-surface min-h-screen flex flex-col justify-between overflow-x-hidden relative">
+<!-- Atmospheric Soft Emerald Radial Aura -->
+<div class="pointer-events-none fixed inset-0 flex items-center justify-center z-0">
+<div class="w-[520px] h-[520px] md:w-[680px] md:h-[680px] rounded-full emerald-aura"></div>
+</div>
+<!-- Top HUD -->
+<header class="relative z-20 w-full max-w-[1200px] mx-auto px-6 pt-5 pb-3 flex items-center justify-between">
+<div class="flex items-center gap-4">
+<button aria-label="Back" class="w-10 h-10 rounded-full glass-surface border border-white/10 flex items-center justify-center text-on-surface-variant hover:text-on-surface active:scale-95 transition-all duration-200" type="button">
+<span class="material-symbols-outlined text-[20px]">arrow_back</span>
+</button>
+<div class="flex flex-col">
+<h1 class="font-headline-md text-headline-md text-on-surface tracking-tight leading-tight">Bias Mirror</h1>
+<span class="font-label-md text-label-md text-[#34D399] tabular-nums" id="move-subtitle">Move 14 / 25</span>
+</div>
+</div>
+<div class="flex items-center gap-3">
+<span class="px-3 py-1 rounded-full bg-[#34D399]/15 border border-[#34D399]/40 text-[#34D399] font-label-sm text-label-sm tracking-wider shadow-[0_0_16px_-2px_rgba(52,211,153,0.4)]">
+        T4
+      </span>
+<button aria-label="Pause" class="w-10 h-10 rounded-full glass-surface border border-white/10 flex items-center justify-center text-on-surface hover:text-[#34D399] active:scale-95 transition-all duration-200" type="button">
+<span class="material-symbols-outlined text-[20px]">pause</span>
+</button>
+</div>
+</header>
+<!-- Razor-thin Glowing Emerald Progress Bar & Hint -->
+<div class="relative z-20 w-full max-w-[1200px] mx-auto px-6">
+<div class="w-full h-[2px] bg-white/10 rounded-full overflow-hidden">
+<div class="h-full bg-[#34D399] rounded-full shadow-[0_0_10px_#34D399] transition-all duration-300" id="progress-fill" style="width: 56%;"></div>
+</div>
+<p class="mt-3 text-center font-body-sm text-body-sm text-on-surface-variant tracking-wide" id="hint-text">
+      Evaded! AI guessed RIGHT
+    </p>
+</div>
+<!-- Main Arena Content -->
+<main class="relative z-10 flex-1 w-full max-w-[1200px] mx-auto px-6 py-4 flex flex-col justify-between items-center">
+<!-- Upper-Middle: 3-Column Tabular Scoreboard Strip -->
+<section aria-label="Scoreboard" class="w-full max-w-md mx-auto grid grid-cols-3 gap-4 py-3">
+<div class="flex flex-col items-center justify-center">
+<span class="font-headline-lg text-headline-lg text-[#34D399] tabular-nums" id="score-evaded">14</span>
+<span class="font-label-sm text-label-sm text-[#34D399]/80 tracking-widest mt-0.5">EVADED</span>
+</div>
+<div class="flex flex-col items-center justify-center border-x border-white/10 px-2">
+<span class="font-headline-lg text-headline-lg text-[#ECFDF5] tabular-nums" id="score-airead">62%</span>
+<span class="font-label-sm text-label-sm text-[#ECFDF5]/70 tracking-widest mt-0.5">AI READ</span>
+</div>
+<div class="flex flex-col items-center justify-center">
+<span class="font-headline-lg text-headline-lg text-[#FB7185] tabular-nums" id="score-caught">8</span>
+<span class="font-label-sm text-label-sm text-[#FB7185]/80 tracking-widest mt-0.5">CAUGHT</span>
+</div>
+</section>
+<!-- Centerpiece Hero: Circular Sentient Oscilloscope Instrument -->
+<section aria-label="Sentient Oscilloscope" class="relative my-auto flex items-center justify-center py-4">
+<div class="relative w-[264px] h-[264px] sm:w-[300px] sm:h-[300px] rounded-full oscilloscope-sphere border border-white/10 flex items-center justify-center">
+<!-- SVG Precision Rings, Crosshairs, Corner Ticks & Luminous Sine Waveform -->
+<svg class="w-full h-full overflow-visible" viewbox="0 0 300 300">
+<defs>
+<lineargradient id="waveGrad" x1="0%" x2="100%" y1="0%" y2="0%">
+<stop offset="0%" stop-color="#34D399" stop-opacity="0.15"></stop>
+<stop offset="25%" stop-color="#34D399" stop-opacity="0.95"></stop>
+<stop offset="50%" stop-color="#A7F3D0" stop-opacity="1"></stop>
+<stop offset="75%" stop-color="#34D399" stop-opacity="0.95"></stop>
+<stop offset="100%" stop-color="#34D399" stop-opacity="0.15"></stop>
+</lineargradient>
+<filter height="140%" id="emeraldGlow" width="140%" x="-20%" y="-20%">
+<fegaussianblur result="blur" stddeviation="3.5"></fegaussianblur>
+<femerge>
+<femergenode in="blur"></femergenode>
+<femergenode in="SourceGraphic"></femergenode>
+</femerge>
+</filter>
+</defs>
+<!-- Faint Crosshairs -->
+<line stroke="rgba(255,255,255,0.06)" stroke-dasharray="3 5" stroke-width="1" x1="150" x2="150" y1="24" y2="276"></line>
+<line stroke="rgba(255,255,255,0.06)" stroke-dasharray="3 5" stroke-width="1" x1="24" x2="276" y1="150" y2="150"></line>
+<!-- Subtle Corner Tick Marks -->
+<g stroke="rgba(52, 211, 153, 0.45)" stroke-linecap="round" stroke-width="1.2">
+<line x1="48" x2="58" y1="48" y2="58"></line>
+<line x1="252" x2="242" y1="48" y2="58"></line>
+<line x1="48" x2="58" y1="252" y2="242"></line>
+<line x1="252" x2="242" y1="252" y2="242"></line>
+<!-- Cardinal Ticks -->
+<line x1="150" x2="150" y1="14" y2="22"></line>
+<line x1="150" x2="150" y1="278" y2="286"></line>
+<line x1="14" x2="22" y1="150" y2="150"></line>
+<line x1="278" x2="286" y1="150" y2="150"></line>
+</g>
+<!-- Concentric Glowing Emerald Precision Rings -->
+<circle cx="150" cy="150" fill="none" r="132" stroke="rgba(52, 211, 153, 0.16)" stroke-width="1"></circle>
+<circle class="animate-ring-slow" cx="150" cy="150" fill="none" r="114" stroke="rgba(52, 211, 153, 0.28)" stroke-dasharray="6 4" stroke-width="1"></circle>
+<circle cx="150" cy="150" fill="none" r="92" stroke="rgba(52, 211, 153, 0.42)" stroke-width="1.25"></circle>
+<!-- Smooth Luminous Sine Waveform -->
+<path d="M 38 150 Q 66 105, 94 150 T 150 150 T 206 150 T 262 150" fill="none" filter="url(#emeraldGlow)" id="sine-wave" stroke="url(#waveGrad)" stroke-linecap="round" stroke-width="2.75"></path>
+</svg>
+</div>
+</section>
+<!-- Lower Third: Two Large Ergonomic Dark Glass-Sheen Touch Pads -->
+<section aria-label="Player Controls" class="w-full max-w-md mx-auto grid grid-cols-2 gap-4 pb-4 pt-2">
+<button class="touch-pad rounded-xl h-28 sm:h-32 flex flex-col items-center justify-center gap-1.5 group cursor-pointer" id="btn-left" type="button">
+<span class="material-symbols-outlined text-[22px] text-[#34D399]/80 group-hover:text-[#34D399] transition-colors">chevron_left</span>
+<span class="font-headline-sm text-headline-sm text-on-surface tracking-widest">LEFT</span>
+</button>
+<button class="touch-pad rounded-xl h-28 sm:h-32 flex flex-col items-center justify-center gap-1.5 group cursor-pointer" id="btn-right" type="button">
+<span class="material-symbols-outlined text-[22px] text-[#34D399]/80 group-hover:text-[#34D399] transition-colors">chevron_right</span>
+<span class="font-headline-sm text-headline-sm text-on-surface tracking-widest">RIGHT</span>
+</button>
+</section>
+</main>
+<script>
+    (function () {
+      const wavePath = document.getElementById('sine-wave');
+      const btnLeft = document.getElementById('btn-left');
+      const btnRight = document.getElementById('btn-right');
+      const moveSubtitle = document.getElementById('move-subtitle');
+      const progressFill = document.getElementById('progress-fill');
+      const hintText = document.getElementById('hint-text');
+      const scoreEvaded = document.getElementById('score-evaded');
+      const scoreCaught = document.getElementById('score-caught');
+
+      let phase = 0;
+      let amplitude = 36;
+      let move = 14;
+      let evaded = 14;
+      let caught = 8;
+      const totalMoves = 25;
+
+      function animateWave() {
+        phase += 0.055;
+        amplitude += (36 - amplitude) * 0.06;
+        let d = 'M 38 150';
+        const steps = 44;
+        const startX = 38;
+        const endX = 262;
+        const width = endX - startX;
+
+        for (let i = 0; i <= steps; i++) {
+          const t = i / steps;
+          const x = startX + t * width;
+          const envelope = Math.sin(t * Math.PI);
+          const y = 150 + Math.sin(t * Math.PI * 3.5 + phase) * amplitude * envelope;
+          d += ` L ${x.toFixed(1)} ${y.toFixed(1)}`;
+        }
+        wavePath.setAttribute('d', d);
+        requestAnimationFrame(animateWave);
+      }
+      requestAnimationFrame(animateWave);
+
+      function handleMove(choice) {
+        amplitude = 56;
+        if (move < totalMoves) {
+          move += 1;
+          const aiGuess = Math.random() > 0.42 ? (choice === 'LEFT' ? 'RIGHT' : 'LEFT') : choice;
+          const isEvaded = choice !== aiGuess;
+          if (isEvaded) {
+            evaded += 1;
+            hintText.textContent = `Evaded! AI guessed ${aiGuess}`;
+          } else {
+            caught += 1;
+            hintText.textContent = `Caught! AI predicted ${aiGuess}`;
+          }
+          moveSubtitle.textContent = `Move ${move} / ${totalMoves}`;
+          progressFill.style.width = `${(move / totalMoves) * 100}%`;
+          scoreEvaded.textContent = evaded;
+          scoreCaught.textContent = caught;
+        }
+      }
+
+      btnLeft.addEventListener('click', () => handleMove('LEFT'));
+      btnRight.addEventListener('click', () => handleMove('RIGHT'));
+    })();
+  </script>
+</body></html>

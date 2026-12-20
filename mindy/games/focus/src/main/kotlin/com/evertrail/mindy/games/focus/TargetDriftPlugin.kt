@@ -1,0 +1,264 @@
+package com.evertrail.mindy.games.focus
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.dp
+import com.evertrail.mindy.core.designsystem.EllipticalContactShadow
+import com.evertrail.mindy.core.designsystem.MindyColors
+import com.evertrail.mindy.core.designsystem.ObsidianCard
+import com.evertrail.mindy.core.neuro.AdaptiveStaircase
+import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.GameId
+import com.evertrail.mindy.core.neuro.TrialEvent
+import com.evertrail.mindy.core.sensory.SensoryBridge
+import com.evertrail.mindy.engine.gamehost.BrainGamePlugin
+import com.evertrail.mindy.engine.gamehost.GameController
+import com.evertrail.mindy.engine.gamehost.GameHudState
+import com.evertrail.mindy.engine.gamehost.GameModeOption
+import com.evertrail.mindy.engine.gamehost.GameSummary
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import javax.inject.Inject
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+private data class PursuitUiState(
+    val targetX: Float = 0.5f,
+    val targetY: Float = 0.5f,
+    val fingerX: Float? = null,
+    val fingerY: Float? = null,
+    val onTarget: Boolean = false,
+    val decoyAngle: Float = 0f,
+    val elapsedSec: Float = 0f,
+    val onTargetPct: Int = 100,
+)
+
+private class TargetDriftController(
+    private val staircase: AdaptiveStaircase,
+    private val sensory: SensoryBridge,
+) : GameController {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val durationSec = 22f
+    private var elapsed = 0f
+    private var onTargetSec = 0f
+    private var isRunning = false
+    private var isPaused = false
+    private var wasOnTarget = false
+    private var canvasW = 1f
+    private var canvasH = 1f
+    private val trials = mutableListOf<TrialEvent>()
+    private var lastSampleSec = 0f
+
+    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier))
+    override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
+
+    private val _summary = MutableStateFlow<GameSummary?>(null)
+    override val summary: StateFlow<GameSummary?> = _summary.asStateFlow()
+
+    val uiState = MutableStateFlow(PursuitUiState())
+
+    override fun start() {
+        elapsed = 0f
+        onTargetSec = 0f
+        lastSampleSec = 0f
+        trials.clear()
+        isRunning = true
+        isPaused = false
+    }
+
+    override fun pause() { isPaused = true }
+    override fun resume() { isPaused = false }
+    override fun stop() { isRunning = false; scope.cancel() }
+
+    fun updateSize(w: Float, h: Float) {
+        canvasW = w.coerceAtLeast(1f)
+        canvasH = h.coerceAtLeast(1f)
+    }
+
+    fun updateFinger(pos: Offset?) {
+        uiState.value = uiState.value.copy(
+            fingerX = pos?.let { (it.x / canvasW).coerceIn(0f, 1f) },
+            fingerY = pos?.let { (it.y / canvasH).coerceIn(0f, 1f) },
+        )
+    }
+
+    fun stepFrame(dtSec: Float) {
+        if (!isRunning || isPaused) return
+        val dt = dtSec.coerceIn(0f, 0.05f)
+        elapsed += dt
+        val speed = 0.55f + staircase.difficultyFactor * 0.45f
+        val tx = 0.5f + 0.34f * sin(elapsed * speed * 1.3f)
+        val ty = 0.5f + 0.30f * sin(elapsed * speed * 1.9f + 0.7f)
+
+        val fx = uiState.value.fingerX
+        val fy = uiState.value.fingerY
+        val radiusNorm = 0.115f
+        val onTarget = fx != null && fy != null && hypot(fx - tx, fy - ty) <= radiusNorm
+
+        if (onTarget) onTargetSec += dt
+        if (wasOnTarget && !onTarget && elapsed > 1.0f) sensory.haptics.rhythmPulse()
+        wasOnTarget = onTarget
+
+        if (elapsed - lastSampleSec >= 2.0f) {
+            lastSampleSec = elapsed
+            staircase.recordTrial(onTarget)
+            trials.add(TrialEvent(isCorrect = onTarget, reactionTimeMs = 1L, difficultyTier = staircase.currentTier))
+        }
+
+        val pct = if (elapsed > 0.1f) ((onTargetSec / elapsed) * 100f).roundToInt().coerceIn(0, 100) else 100
+        uiState.value = uiState.value.copy(
+            targetX = tx,
+            targetY = ty,
+            onTarget = onTarget,
+            decoyAngle = elapsed * 1.2f,
+            elapsedSec = elapsed,
+            onTargetPct = pct,
+        )
+        _hudState.value = GameHudState(
+            progressLabel = "${(durationSec - elapsed).coerceAtLeast(0f).roundToInt()}s left  •  $pct%",
+            progressFraction = (elapsed / durationSec).coerceIn(0f, 1f),
+            currentTier = staircase.currentTier,
+            accuracyPercent = pct,
+            statusHint = "Hold finger inside the drifting violet orb",
+        )
+
+        if (elapsed >= durationSec) {
+            isRunning = false
+            val finalAcc = (onTargetSec / durationSec).coerceIn(0f, 1f)
+            _summary.value = GameSummary(
+                gameId = GameId.TARGET_DRIFT,
+                modeLabel = "Pursuit Rotor",
+                accuracy = finalAcc,
+                medianRtMs = 0L,
+                endTier = staircase.currentTier,
+                trials = trials.toList(),
+                customMetricLabel = "Time On Target",
+                customMetricValue = "${(finalAcc * 100f).roundToInt()}%",
+            )
+        }
+    }
+}
+
+class TargetDriftPlugin @Inject constructor() : BrainGamePlugin {
+    override val id = GameId.TARGET_DRIFT
+    override val title = "Target Drift"
+    override val category = CognitiveCategory.FOCUS
+    override val accentColor = MindyColors.FocusViolet
+    override val instructionSummary =
+        "Touch and drag continuously to keep your finger locked inside the smoothly drifting violet orb for 22 seconds."
+    override val modes = listOf(
+        GameModeOption("pursuit", "Smooth Pursuit", "Continuous pursuit-rotor tracking amidst decoy motion."),
+    )
+
+    @Composable
+    override fun CardPreviewGlyph(modifier: Modifier) {
+        Canvas(modifier = modifier) {
+            val c = Offset(size.width * 0.52f, size.height * 0.5f)
+            drawCircle(MindyColors.FocusViolet.copy(alpha = 0.25f), size.minDimension * 0.36f, c, style = Stroke(2.dp.toPx()))
+            drawCircle(MindyColors.FocusViolet, 6.dp.toPx(), c)
+        }
+    }
+
+    override fun createController(
+        modeId: String,
+        initialTier: Int,
+        staircase: AdaptiveStaircase,
+        sensory: SensoryBridge,
+        baselineLatencyMs: Long,
+    ): GameController = TargetDriftController(staircase, sensory)
+
+    @Composable
+    override fun GameViewport(controller: GameController, modifier: Modifier) {
+        val ctrl = controller as TargetDriftController
+        val state by ctrl.uiState.collectAsState()
+
+        LaunchedEffect(ctrl) {
+            var last = 0L
+            while (true) {
+                withFrameNanos { nanos ->
+                    if (last != 0L) ctrl.stepFrame((nanos - last) / 1_000_000_000f)
+                    last = nanos
+                }
+            }
+        }
+
+        Column(
+            modifier = modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            ObsidianCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                cornerRadius = 22.dp,
+            ) {
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(ctrl) {
+                            detectDragGestures(
+                                onDragStart = { ctrl.updateFinger(it) },
+                                onDrag = { change, _ -> ctrl.updateFinger(change.position) },
+                                onDragEnd = { ctrl.updateFinger(null) },
+                                onDragCancel = { ctrl.updateFinger(null) },
+                            )
+                        },
+                ) {
+                    ctrl.updateSize(size.width, size.height)
+                    // Subtle decoy dots
+                    for (i in 0 until 4) {
+                        val a = state.decoyAngle + i * 1.57f
+                        val dx = size.width * (0.5f + 0.36f * cos(a))
+                        val dy = size.height * (0.5f + 0.34f * sin(a * 0.8f))
+                        drawCircle(MindyColors.Hairline, 6.dp.toPx(), Offset(dx, dy))
+                    }
+
+                    val tc = Offset(state.targetX * size.width, state.targetY * size.height)
+                    val targetR = size.minDimension * 0.115f
+                    val color = if (state.onTarget) MindyColors.LogicEmerald else MindyColors.FocusViolet
+                    drawCircle(color.copy(alpha = 0.22f), targetR * 1.2f, tc)
+                    drawCircle(color, targetR, tc, style = Stroke(3.dp.toPx()))
+                    drawCircle(color, 10.dp.toPx(), tc)
+
+                    state.fingerX?.let { fx ->
+                        state.fingerY?.let { fy ->
+                            drawCircle(
+                                MindyColors.TextPrimary.copy(alpha = 0.7f),
+                                10.dp.toPx(),
+                                Offset(fx * size.width, fy * size.height),
+                                style = Stroke(2.dp.toPx()),
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            EllipticalContactShadow(width = 220.dp, height = 24.dp)
+        }
+    }
+}

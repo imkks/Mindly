@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Mindy — Echo Grid (Memory Gameplay)</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Plus+Jakarta+Sans:wght@600;700;800&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "inverse-surface": "#d7e3fc",
+            "error": "#ffb4ab",
+            "tertiary-fixed-dim": "#c6c6c6",
+            "on-secondary-fixed": "#001f25",
+            "primary-fixed": "#ffddb8",
+            "tertiary-fixed": "#e3e2e2",
+            "on-primary-container": "#613b00",
+            "outline": "#a08e7a",
+            "secondary-fixed": "#a2eeff",
+            "secondary-container": "#00cbe6",
+            "surface": "#071325",
+            "on-surface-variant": "#d8c3ad",
+            "secondary": "#5de6ff",
+            "on-primary": "#472a00",
+            "inverse-on-surface": "#253144",
+            "surface-container-highest": "#2a3548",
+            "surface-bright": "#2e394d",
+            "tertiary-container": "#b1b1b1",
+            "background": "#071325",
+            "primary-container": "#f59e0b",
+            "surface-container-low": "#101c2e",
+            "error-container": "#93000a",
+            "surface-container-lowest": "#030e20",
+            "on-surface": "#d7e3fc",
+            "surface-tint": "#ffb95f",
+            "secondary-fixed-dim": "#2fd9f4",
+            "on-secondary-fixed-variant": "#004e5a",
+            "on-primary-fixed": "#2a1700",
+            "surface-variant": "#2a3548",
+            "on-tertiary-fixed-variant": "#464747",
+            "on-secondary": "#00363e",
+            "on-primary-fixed-variant": "#653e00",
+            "outline-variant": "#534434",
+            "primary-fixed-dim": "#ffb95f",
+            "surface-container-high": "#1f2a3d",
+            "on-tertiary-container": "#434444",
+            "primary": "#ffc174",
+            "surface-container": "#142032",
+            "tertiary": "#cdcccc",
+            "on-secondary-container": "#00515d",
+            "on-error-container": "#ffdad6",
+            "on-error": "#690005",
+            "inverse-primary": "#855300",
+            "on-tertiary": "#2f3131",
+            "on-tertiary-fixed": "#1a1c1c",
+            "on-background": "#d7e3fc",
+            "surface-dim": "#071325"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "space-lg": "1.5rem",
+            "space-md": "1rem",
+            "margin": "1.25rem",
+            "space-xs": "0.25rem",
+            "space-sm": "0.5rem",
+            "space-xl": "2rem",
+            "gutter": "1rem"
+          },
+          "fontFamily": {
+            "label-sm": ["Inter"],
+            "body-lg": ["Inter"],
+            "display-lg": ["Plus Jakarta Sans"],
+            "headline-md": ["Plus Jakarta Sans"],
+            "label-lg": ["Inter"],
+            "display-lg-mobile": ["Plus Jakarta Sans"],
+            "body-md": ["Inter"],
+            "title-md": ["Inter"],
+            "headline-sm": ["Plus Jakarta Sans"],
+            "title-lg": ["Plus Jakarta Sans"],
+            "headline-lg": ["Plus Jakarta Sans"]
+          },
+          "fontSize": {
+            "label-sm": ["12px", { "lineHeight": "16px", "letterSpacing": "0.02em", "fontWeight": "500" }],
+            "body-lg": ["16px", { "lineHeight": "24px", "fontWeight": "400" }],
+            "display-lg": ["40px", { "lineHeight": "48px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "headline-md": ["24px", { "lineHeight": "30px", "letterSpacing": "-0.01em", "fontWeight": "700" }],
+            "label-lg": ["14px", { "lineHeight": "18px", "letterSpacing": "0.01em", "fontWeight": "600" }],
+            "display-lg-mobile": ["32px", { "lineHeight": "38px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "title-md": ["16px", { "lineHeight": "22px", "fontWeight": "600" }],
+            "headline-sm": ["20px", { "lineHeight": "26px", "fontWeight": "600" }],
+            "title-lg": ["18px", { "lineHeight": "24px", "fontWeight": "600" }],
+            "headline-lg": ["28px", { "lineHeight": "34px", "letterSpacing": "-0.01em", "fontWeight": "700" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    :root {
+      --abyssal-navy: #0A1628;
+      --machined-top: #16355C;
+      --machined-bottom: #001F3F;
+      --silver-bevel: rgba(192, 192, 192, 0.42);
+      --gold-bright: #FFD700;
+      --amber-core: #F59E0B;
+      --molten-orange: #EA580C;
+    }
+
+    body {
+      background-color: #071325;
+      color: #d7e3fc;
+      font-family: 'Inter', sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Focus-visible accessibility ring */
+    button:focus-visible,
+    [role="button"]:focus-visible {
+      outline: 2px solid #FFD700;
+      outline-offset: 2px;
+    }
+
+    /* Perspective-tilted spatial grid floor */
+    .spatial-grid-floor {
+      position: absolute;
+      inset: -20% -35% -15% -35%;
+      background-image:
+        linear-gradient(to right, rgba(192, 192, 192, 0.08) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(192, 192, 192, 0.08) 1px, transparent 1px);
+      background-size: 36px 36px;
+      transform: perspective(650px) rotateX(62deg) translate3d(0, 120px, -60px);
+      transform-origin: center bottom;
+      mask-image: radial-gradient(ellipse 70% 65% at 50% 65%, rgba(0, 0, 0, 0.85) 0%, transparent 80%);
+      -webkit-mask-image: radial-gradient(ellipse 70% 65% at 50% 65%, rgba(0, 0, 0, 0.85) 0%, transparent 80%);
+      pointer-events: none;
+    }
+
+    /* Radial overhead amber spotlight */
+    .overhead-spotlight {
+      position: absolute;
+      top: 12%;
+      left: 50%;
+      width: 340px;
+      height: 340px;
+      transform: translate3d(-50%, 0, 0);
+      background: radial-gradient(circle, rgba(251, 191, 36, 0.16) 0%, rgba(245, 158, 11, 0.06) 42%, transparent 72%);
+      pointer-events: none;
+      filter: blur(8px);
+    }
+
+    /* Machined 3D Spatial Plinth */
+    .machined-plinth {
+      background: linear-gradient(180deg, #16355C 0%, #001F3F 100%);
+      border-top: 1px solid rgba(192, 192, 192, 0.45);
+      border-left: 1px solid rgba(192, 192, 192, 0.14);
+      border-right: 1px solid rgba(192, 192, 192, 0.14);
+      border-bottom: 1px solid rgba(0, 0, 0, 0.65);
+      box-shadow:
+        0 2px 6px rgba(0, 0, 0, 0.82),
+        0 12px 28px rgba(0, 0, 0, 0.65),
+        inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    }
+
+    /* Circular machined control button */
+    .machined-circle-btn {
+      background: linear-gradient(180deg, #16355C 0%, #001F3F 100%);
+      border-top: 1px solid rgba(192, 192, 192, 0.5);
+      border-bottom: 1px solid rgba(0, 0, 0, 0.75);
+      box-shadow:
+        0 3px 8px rgba(0, 0, 0, 0.8),
+        0 8px 18px rgba(0, 0, 0, 0.55),
+        inset 0 1px 0 rgba(255, 255, 255, 0.15);
+      transition: transform 150ms ease, box-shadow 150ms ease;
+    }
+    .machined-circle-btn:active {
+      transform: scale(0.94) translateY(1px);
+      box-shadow:
+        0 1px 3px rgba(0, 0, 0, 0.85),
+        inset 0 2px 4px rgba(0, 0, 0, 0.5);
+    }
+
+    /* Glowing beveled T4 Amber pill badge */
+    .amber-pill-badge {
+      background: linear-gradient(180deg, #FFD700 0%, #F59E0B 65%, #EA580C 100%);
+      border-top: 1px solid rgba(255, 255, 255, 0.75);
+      border-bottom: 1px solid rgba(120, 53, 15, 0.9);
+      box-shadow:
+        0 0 14px rgba(251, 191, 36, 0.45),
+        0 3px 8px rgba(0, 0, 0, 0.75);
+      color: #0A1628;
+    }
+
+    /* Razor-thin glowing amber-gold progress bar */
+    .progress-track {
+      background: #040B16;
+      box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.9);
+    }
+    .progress-fill {
+      background: linear-gradient(90deg, #EA580C 0%, #F59E0B 45%, #FFD700 100%);
+      box-shadow: 0 0 10px rgba(255, 215, 0, 0.75), 0 0 4px rgba(251, 191, 36, 0.9);
+    }
+
+    /* 3D Sequence Progress Pips */
+    .pip-lit {
+      background: radial-gradient(circle at 35% 30%, #FFF7CC 0%, #FFD700 35%, #F59E0B 75%, #EA580C 100%);
+      border-top: 1px solid rgba(255, 255, 255, 0.8);
+      box-shadow:
+        0 0 10px rgba(255, 215, 0, 0.7),
+        0 2px 4px rgba(0, 0, 0, 0.8);
+    }
+    .pip-socket {
+      background: #061020;
+      border: 1px solid rgba(192, 192, 192, 0.22);
+      box-shadow:
+        inset 0 2px 4px rgba(0, 0, 0, 0.9),
+        0 1px 0 rgba(192, 192, 192, 0.14);
+    }
+
+    /* Centerpiece 3D Matrix Plinth */
+    .matrix-stage {
+      perspective: 820px;
+    }
+    .matrix-plinth-3d {
+      transform: rotateX(16deg) translate3d(0, 0, 12px);
+      transform-style: preserve-3d;
+      background: linear-gradient(180deg, #16355C 0%, #0A1E3A 55%, #001F3F 100%);
+      border-top: 1.5px solid rgba(192, 192, 192, 0.55);
+      border-left: 1px solid rgba(192, 192, 192, 0.2);
+      border-right: 1px solid rgba(192, 192, 192, 0.2);
+      border-bottom: 5px solid #020A17;
+      box-shadow:
+        0 14px 28px rgba(0, 0, 0, 0.85),
+        0 28px 48px rgba(0, 0, 0, 0.7),
+        inset 0 1px 0 rgba(255, 255, 255, 0.18);
+      transition: transform 250ms ease;
+    }
+
+    /* Deep elliptical contact shadow beneath 3D matrix */
+    .matrix-contact-shadow {
+      background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.88) 0%, rgba(0, 0, 0, 0.5) 48%, transparent 74%);
+      transform: translate3d(0, -10px, -20px);
+      filter: blur(6px);
+    }
+
+    /* 12 Recessed dark machined sockets */
+    .cell-socket {
+      background: linear-gradient(180deg, #00152B 0%, #001F3F 100%);
+      border-top: 1px solid rgba(0, 0, 0, 0.85);
+      border-left: 1px solid rgba(192, 192, 192, 0.18);
+      border-right: 1px solid rgba(192, 192, 192, 0.18);
+      border-bottom: 1px solid rgba(192, 192, 192, 0.32);
+      box-shadow:
+        inset 0 4px 8px rgba(0, 0, 0, 0.9),
+        inset 0 1px 2px rgba(0, 0, 0, 0.8),
+        0 1px 0 rgba(192, 192, 192, 0.15);
+      transition: transform 140ms ease, box-shadow 140ms ease, background 140ms ease;
+    }
+    .cell-socket:hover {
+      border-color: rgba(255, 215, 0, 0.45);
+    }
+    .cell-socket:active {
+      transform: scale(0.95);
+    }
+
+    /* 4 Elevated glowing molten-amber/gold 3D energy cubes */
+    .cell-cube-lit {
+      background: linear-gradient(180deg, #FFD700 0%, #F59E0B 55%, #EA580C 100%);
+      border-top: 1.5px solid rgba(255, 255, 255, 0.88);
+      border-left: 1px solid rgba(255, 235, 150, 0.55);
+      border-right: 1px solid rgba(255, 235, 150, 0.55);
+      border-bottom: 3px solid #9A3412;
+      transform: translate3d(0, -4px, 10px);
+      box-shadow:
+        0 0 18px rgba(251, 191, 36, 0.6),
+        0 6px 12px rgba(0, 0, 0, 0.82),
+        inset 0 1px 1px rgba(255, 255, 255, 0.65);
+      color: #0A1628;
+      transition: transform 160ms ease, box-shadow 160ms ease;
+    }
+    .cell-cube-lit:active {
+      transform: translate3d(0, -1px, 4px) scale(0.97);
+    }
+
+    /* Secondary machined 3D glass Clear pill button */
+    .machined-glass-btn {
+      background: linear-gradient(180deg, rgba(22, 53, 92, 0.88) 0%, rgba(0, 31, 63, 0.94) 100%);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border-top: 1px solid rgba(192, 192, 192, 0.5);
+      border-left: 1px solid rgba(192, 192, 192, 0.22);
+      border-right: 1px solid rgba(192, 192, 192, 0.22);
+      border-bottom: 1px solid rgba(0, 0, 0, 0.8);
+      box-shadow:
+        0 4px 10px rgba(0, 0, 0, 0.75),
+        inset 0 1px 0 rgba(255, 255, 255, 0.16);
+      transition: transform 150ms ease, box-shadow 150ms ease;
+    }
+    .machined-glass-btn:active {
+      transform: scale(0.95) translateY(1px);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .spatial-grid-floor {
+        transform: none;
+      }
+      .matrix-plinth-3d {
+        transform: none;
+      }
+      .cell-cube-lit {
+        transform: none;
+      }
+      .machined-circle-btn,
+      .cell-socket,
+      .cell-cube-lit,
+      .machined-glass-btn,
+      .matrix-plinth-3d {
+        transition: none;
+      }
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-surface text-on-surface flex justify-center items-start overflow-x-hidden">
+<!-- 390px Mobile Gameplay Viewport -->
+<div class="relative w-full max-w-[390px] min-h-screen flex flex-col justify-between overflow-hidden bg-surface px-margin pt-space-md pb-space-lg">
+<!-- Depth Layer 0: Spatial Grid Floor & Overhead Spotlight -->
+<div aria-hidden="true" class="spatial-grid-floor"></div>
+<div aria-hidden="true" class="overhead-spotlight"></div>
+<!-- 1. Top 3D Machined HUD -->
+<header class="relative z-10 w-full">
+<div class="flex items-center justify-between gap-space-sm">
+<!-- Circular Machined Back Button -->
+<button aria-label="Back" class="machined-circle-btn w-10 h-10 rounded-full flex items-center justify-center text-on-surface shrink-0" type="button">
+<span aria-hidden="true" class="material-symbols-outlined text-[20px]">arrow_back</span>
+</button>
+<!-- Title & Amber Sub-label -->
+<div class="flex flex-col items-center text-center min-w-0">
+<h1 class="font-headline-md text-headline-md text-on-surface tracking-tight leading-none">
+            Echo Grid
+          </h1>
+<p class="font-label-sm text-label-sm text-primary tabular-nums mt-1">
+            Span 6 • Round 4 / 8
+          </p>
+</div>
+<!-- Right Controls: Glowing T4 Pill + Pause Button -->
+<div class="flex items-center gap-space-sm shrink-0">
+<span class="amber-pill-badge px-2.5 py-1 rounded-full font-label-sm text-label-sm font-bold tracking-wide">
+            T4
+          </span>
+<button aria-label="Pause" class="machined-circle-btn w-10 h-10 rounded-full flex items-center justify-center text-on-surface" type="button">
+<span aria-hidden="true" class="material-symbols-outlined text-[20px]">pause</span>
+</button>
+</div>
+</div>
+<!-- Razor-thin glowing amber-gold progress bar at 50% -->
+<div aria-label="Round progress" aria-valuemax="100" aria-valuemin="0" aria-valuenow="50" class="progress-track w-full h-1.5 rounded-full mt-space-md overflow-hidden" role="progressbar">
+<div class="progress-fill h-full w-1/2 rounded-full"></div>
+</div>
+</header>
+<!-- 2. Status Banner Plinth -->
+<section aria-live="polite" class="relative z-10 w-full mt-space-md">
+<div class="machined-plinth rounded-xl px-space-md py-3 flex flex-col items-center gap-2.5">
+<p class="font-label-sm text-label-sm text-on-surface tracking-wider font-semibold text-center tabular-nums" id="status-banner-text">
+          RECALL SEQUENCE — TAP 4 OF 6 CELLS
+        </p>
+<!-- 6 3D Sequence Progress Pips (4 lit gold, 2 dark recessed navy sockets) -->
+<div aria-label="Sequence progress: 4 of 6 cells" class="flex items-center justify-center gap-2.5" id="sequence-pips">
+<span class="pip-lit w-3.5 h-3.5 rounded-full"></span>
+<span class="pip-lit w-3.5 h-3.5 rounded-full"></span>
+<span class="pip-lit w-3.5 h-3.5 rounded-full"></span>
+<span class="pip-lit w-3.5 h-3.5 rounded-full"></span>
+<span class="pip-socket w-3.5 h-3.5 rounded-full"></span>
+<span class="pip-socket w-3.5 h-3.5 rounded-full"></span>
+</div>
+</div>
+</section>
+<!-- 3. Centerpiece: Perspective-tilted 4x4 Machined Navy 3D Matrix Plinth -->
+<main class="relative z-10 w-full flex flex-col items-center justify-center my-auto py-space-md">
+<div class="matrix-stage w-full flex flex-col items-center">
+<div aria-label="4 by 4 Echo Grid memory matrix" class="matrix-plinth-3d w-full max-w-[328px] aspect-square rounded-2xl p-3.5 grid grid-cols-4 grid-rows-4 gap-2.5" id="echo-grid-matrix" role="grid">
+<!-- Row 1 -->
+<button aria-label="Row 1 Column 1, empty socket" class="cell-socket rounded-lg flex items-center justify-center" data-cell="0" type="button"></button>
+<button aria-label="Row 1 Column 2, recalled cell 1" class="cell-cube-lit rounded-lg flex items-center justify-center font-headline-sm text-headline-sm font-extrabold tabular-nums" data-cell="1" type="button">1</button>
+<button aria-label="Row 1 Column 3, empty socket" class="cell-socket rounded-lg flex items-center justify-center" data-cell="2" type="button"></button>
+<button aria-label="Row 1 Column 4, empty socket" class="cell-socket rounded-lg flex items-center justify-center" data-cell="3" type="button"></button>
+<!-- Row 2 -->
+<button aria-label="Row 2 Column 1, empty socket" class="cell-socket rounded-lg flex items-center justify-center" data-cell="4" type="button"></button>
+<button aria-label="Row 2 Column 2, empty socket" class="cell-socket rounded-lg flex items-center justify-center" data-cell="5" type="button"></button>
+<button aria-label="Row 2 Column 3, recalled cell 2" class="cell-cube-lit rounded-lg flex items-center justify-center font-headline-sm text-headline-sm font-extrabold tabular-nums" data-cell="6" type="button">2</button>
+<button aria-label="Row 2 Column 4, empty socket" class="cell-socket rounded-lg flex items-center justify-center" data-cell="7" type="button"></button>
+<!-- Row 3 -->
+<button aria-label="Row 3 Column 1, recalled cell 4" class="cell-cube-lit rounded-lg flex items-center justify-center font-headline-sm text-headline-sm font-extrabold tabular-nums" data-cell="8" type="button">4</button>
+<button aria-label="Row 3 Column 2, empty socket" class="cell-socket rounded-lg flex items-center justify-center" data-cell="9" type="button"></button>
+<button aria-label="Row 3 Column 3, empty socket" class="cell-socket rounded-lg flex items-center justify-center" data-cell="10" type="button"></button>
+<button aria-label="Row 3 Column 4, empty socket" class="cell-socket rounded-lg flex items-center justify-center" data-cell="11" type="button"></button>
+<!-- Row 4 -->
+<button aria-label="Row 4 Column 1, empty socket" class="cell-socket rounded-lg flex items-center justify-center" data-cell="12" type="button"></button>
+<button aria-label="Row 4 Column 2, empty socket" class="cell-socket rounded-lg flex items-center justify-center" data-cell="13" type="button"></button>
+<button aria-label="Row 4 Column 3, recalled cell 3" class="cell-cube-lit rounded-lg flex items-center justify-center font-headline-sm text-headline-sm font-extrabold tabular-nums" data-cell="14" type="button">3</button>
+<button aria-label="Row 4 Column 4, empty socket" class="cell-socket rounded-lg flex items-center justify-center" data-cell="15" type="button"></button>
+</div>
+<!-- Deep elliptical contact shadow -->
+<div aria-hidden="true" class="matrix-contact-shadow w-[88%] h-7 rounded-full"></div>
+</div>
+</main>
+<!-- 4. Bottom Compact 3D Hint Bar + Secondary Machined 3D Glass Clear Pill Button -->
+<footer class="relative z-10 w-full">
+<div class="machined-plinth rounded-xl px-space-md py-2.5 flex items-center justify-between gap-space-sm">
+<p class="font-body-md text-body-md text-on-surface-variant truncate">Spatial N-Back Anchor</p>
+<button class="machined-glass-btn shrink-0 px-3.5 py-1.5 rounded-full flex items-center gap-1.5 text-on-surface font-label-lg text-label-lg" id="clear-grid-btn" type="button">
+<span aria-hidden="true" class="material-symbols-outlined text-[18px]">restart_alt</span>
+<span>Clear</span>
+</button>
+</div>
+</footer>
+</div>
+<script>
+    (function () {
+      const maxSpan = 6;
+      const matrix = document.getElementById('echo-grid-matrix');
+      const statusText = document.getElementById('status-banner-text');
+      const pipsContainer = document.getElementById('sequence-pips');
+      const clearBtn = document.getElementById('clear-grid-btn');
+
+      // Initial state matches 4 recalled cells (1, 2, 3, 4)
+      let recalledOrder = [1, 6, 14, 8];
+
+      function renderState() {
+        const cells = matrix.querySelectorAll('button[data-cell]');
+        cells.forEach((cell) => {
+          const idx = Number(cell.dataset.cell);
+          const orderIndex = recalledOrder.indexOf(idx);
+          const row = Math.floor(idx / 4) + 1;
+          const col = (idx % 4) + 1;
+
+          if (orderIndex !== -1) {
+            cell.className = 'cell-cube-lit rounded-lg flex items-center justify-center font-headline-sm text-headline-sm font-extrabold tabular-nums';
+            cell.textContent = String(orderIndex + 1);
+            cell.setAttribute('aria-label', `Row ${row} Column ${col}, recalled cell ${orderIndex + 1}`);
+          } else {
+            cell.className = 'cell-socket rounded-lg flex items-center justify-center';
+            cell.textContent = '';
+            cell.setAttribute('aria-label', `Row ${row} Column ${col}, empty socket`);
+          }
+        });
+
+        const count = recalledOrder.length;
+        statusText.textContent = `RECALL SEQUENCE — TAP ${count} OF ${maxSpan} CELLS`;
+        pipsContainer.setAttribute('aria-label', `Sequence progress: ${count} of ${maxSpan} cells`);
+
+        const pips = pipsContainer.querySelectorAll('span');
+        pips.forEach((pip, i) => {
+          pip.className = i < count
+            ? 'pip-lit w-3.5 h-3.5 rounded-full'
+            : 'pip-socket w-3.5 h-3.5 rounded-full';
+        });
+      }
+
+      matrix.addEventListener('click', (e) => {
+        const btn = e.target.closest('button[data-cell]');
+        if (!btn) return;
+        const idx = Number(btn.dataset.cell);
+        const existing = recalledOrder.indexOf(idx);
+
+        if (existing !== -1) {
+          recalledOrder.splice(existing, 1);
+        } else if (recalledOrder.length < maxSpan) {
+          recalledOrder.push(idx);
+        }
+        renderState();
+      });
+
+      clearBtn.addEventListener('click', () => {
+        recalledOrder = [];
+        renderState();
+      });
+    })();
+  </script>
+</body></html>

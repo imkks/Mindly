@@ -1,0 +1,358 @@
+package com.evertrail.mindy.games.memory
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.unit.dp
+import com.evertrail.mindy.core.designsystem.EllipticalContactShadow
+import com.evertrail.mindy.core.designsystem.MindyColors
+import com.evertrail.mindy.core.designsystem.ObsidianCard
+import com.evertrail.mindy.core.neuro.AdaptiveStaircase
+import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.GameId
+import com.evertrail.mindy.core.neuro.TelemetryCalculator
+import com.evertrail.mindy.core.neuro.TrialEvent
+import com.evertrail.mindy.core.sensory.SensoryBridge
+import com.evertrail.mindy.engine.gamehost.BrainGamePlugin
+import com.evertrail.mindy.engine.gamehost.GameController
+import com.evertrail.mindy.engine.gamehost.GameHudState
+import com.evertrail.mindy.engine.gamehost.GameModeOption
+import com.evertrail.mindy.engine.gamehost.GameSummary
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+import kotlin.math.roundToInt
+
+private enum class PatternPhase { SHOWING, DELAY, INPUT, FEEDBACK }
+
+private data class PatternUiState(
+    val phase: PatternPhase = PatternPhase.SHOWING,
+    val activeLitCell: Int? = null,
+    val patternSet: Set<Int> = emptySet(),
+    val userInput: List<Int> = emptyList(),
+    val isSequenceMode: Boolean = true,
+    val lastCorrect: Boolean? = null,
+)
+
+private class PatternRecallController(
+    private val modeId: String,
+    private val staircase: AdaptiveStaircase,
+    private val sensory: SensoryBridge,
+    private val baselineLatencyMs: Long,
+) : GameController {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val isSequence = modeId != "spatial_block"
+    private val totalRounds = 7
+    private var currentRound = 0
+    private var sequence = emptyList<Int>()
+    private var inputStartMs = 0L
+    private var isPaused = false
+    private var job: Job? = null
+    private var maxPatternSpan = 0
+    private val trials = mutableListOf<TrialEvent>()
+
+    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier))
+    override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
+
+    private val _summary = MutableStateFlow<GameSummary?>(null)
+    override val summary: StateFlow<GameSummary?> = _summary.asStateFlow()
+
+    val uiState = MutableStateFlow(PatternUiState(isSequenceMode = isSequence))
+
+    override fun start() {
+        currentRound = 0
+        trials.clear()
+        maxPatternSpan = 0
+        nextRound()
+    }
+
+    override fun pause() {
+        isPaused = true
+        job?.cancel()
+    }
+
+    override fun resume() {
+        if (!isPaused) return
+        isPaused = false
+        if (uiState.value.phase != PatternPhase.INPUT) nextRound()
+    }
+
+    override fun stop() {
+        job?.cancel()
+        scope.cancel()
+    }
+
+    private fun nextRound() {
+        if (isPaused) return
+        if (currentRound >= totalRounds) {
+            finishSession()
+            return
+        }
+        currentRound++
+        val span = (3 + (staircase.currentTier + 1) / 2).coerceIn(3, 8)
+        sequence = (0 until 16).shuffled().take(span)
+
+        uiState.value = PatternUiState(
+            phase = PatternPhase.SHOWING,
+            patternSet = sequence.toSet(),
+            isSequenceMode = isSequence,
+        )
+        updateHud(if (isSequence) "Watch the $span-tile sequence" else "Memorize the $span-tile pattern")
+
+        job?.cancel()
+        job = scope.launch {
+            delay(400L)
+            if (isSequence) {
+                for ((idx, tile) in sequence.withIndex()) {
+                    sensory.onTone(idx % 10)
+                    uiState.value = uiState.value.copy(activeLitCell = tile)
+                    delay(460L)
+                    uiState.value = uiState.value.copy(activeLitCell = null)
+                    delay(170L)
+                }
+            } else {
+                sensory.onTone(5)
+                delay(1400L)
+            }
+            uiState.value = uiState.value.copy(phase = PatternPhase.DELAY, activeLitCell = null)
+            updateHud("Hold it in memory…")
+            delay(900L)
+            inputStartMs = System.currentTimeMillis()
+            uiState.value = uiState.value.copy(phase = PatternPhase.INPUT)
+            updateHud(if (isSequence) "Tap the tiles in exact order" else "Tap all $span tiles")
+        }
+    }
+
+    fun tapCell(index: Int) {
+        val state = uiState.value
+        if (state.phase != PatternPhase.INPUT || isPaused || index in state.userInput) return
+
+        val nextInput = state.userInput + index
+        sensory.onTone(nextInput.size % 10)
+        uiState.value = state.copy(userInput = nextInput)
+
+        val wrongEarly = if (isSequence) {
+            sequence.getOrNull(nextInput.lastIndex) != index
+        } else {
+            index !in state.patternSet
+        }
+
+        if (wrongEarly || nextInput.size == sequence.size) {
+            val correct = if (isSequence) nextInput == sequence else nextInput.toSet() == state.patternSet
+            val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - inputStartMs, baselineLatencyMs)
+            if (correct) {
+                sensory.onHit()
+                if (sequence.size > maxPatternSpan) maxPatternSpan = sequence.size
+            } else {
+                sensory.onError()
+            }
+            staircase.recordTrial(correct)
+            trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
+            uiState.value = uiState.value.copy(phase = PatternPhase.FEEDBACK, userInput = nextInput, lastCorrect = correct)
+            updateHud(if (correct) "Exact pattern!" else "Mismatch — try rehearsing the shape")
+            job?.cancel()
+            job = scope.launch {
+                delay(850L)
+                nextRound()
+            }
+        }
+    }
+
+    private fun updateHud(hint: String) {
+        _hudState.value = GameHudState(
+            progressLabel = "Round $currentRound / $totalRounds",
+            progressFraction = (currentRound - 1).coerceAtLeast(0).toFloat() / totalRounds.toFloat(),
+            currentTier = staircase.currentTier,
+            accuracyPercent = (staircase.overallAccuracy * 100f).roundToInt(),
+            statusHint = hint,
+        )
+    }
+
+    private fun finishSession() {
+        _summary.value = GameSummary(
+            gameId = GameId.PATTERN_RECALL,
+            modeLabel = if (isSequence) "Corsi Sequence" else "Visual Pattern",
+            accuracy = staircase.overallAccuracy,
+            medianRtMs = TelemetryCalculator.medianReactionTimeMs(trials),
+            endTier = staircase.currentTier,
+            trials = trials.toList(),
+            customMetricLabel = "Max Visual Span",
+            customMetricValue = if (maxPatternSpan > 0) "$maxPatternSpan tiles" else "—",
+        )
+    }
+}
+
+class PatternRecallPlugin @Inject constructor() : BrainGamePlugin {
+    override val id = GameId.PATTERN_RECALL
+    override val title = "Pattern Recall"
+    override val category = CognitiveCategory.MEMORY
+    override val accentColor = MindyColors.MemoryAmber
+    override val instructionSummary =
+        "Watch glowing amber tiles light up across the 4×4 grid, hold the layout across the brief blank delay, then reproduce it accurately."
+    override val modes = listOf(
+        GameModeOption("corsi", "Corsi Sequence", "Reproduce the exact tap order after a 0.9 s retention delay."),
+        GameModeOption("spatial_block", "Visual Pattern", "Reproduce the simultaneous glowing tile layout."),
+    )
+
+    @Composable
+    override fun CardPreviewGlyph(modifier: Modifier) {
+        Canvas(modifier = modifier) {
+            val gap = 3.dp.toPx()
+            val cell = (size.minDimension - gap * 3f) / 4f
+            val lit = setOf(0, 5, 6, 10, 15)
+            for (r in 0..3) {
+                for (c in 0..3) {
+                    drawRoundRect(
+                        color = if ((r * 4 + c) in lit) MindyColors.MemoryAmber else MindyColors.SurfaceElevated,
+                        topLeft = Offset(c * (cell + gap), r * (cell + gap)),
+                        size = Size(cell, cell),
+                        cornerRadius = CornerRadius(3.dp.toPx()),
+                    )
+                }
+            }
+        }
+    }
+
+    override fun createController(
+        modeId: String,
+        initialTier: Int,
+        staircase: AdaptiveStaircase,
+        sensory: SensoryBridge,
+        baselineLatencyMs: Long,
+    ): GameController = PatternRecallController(modeId, staircase, sensory, baselineLatencyMs)
+
+    @Composable
+    override fun GameViewport(controller: GameController, modifier: Modifier) {
+        val ctrl = controller as PatternRecallController
+        val state by ctrl.uiState.collectAsState()
+
+        Column(
+            modifier = modifier
+                .fillMaxSize()
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            ObsidianCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1f),
+                cornerRadius = 22.dp,
+                borderColor = MindyColors.MetallicSilver.copy(alpha = 0.35f),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    for (row in 0..3) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            for (col in 0..3) {
+                                val idx = row * 4 + col
+                                val isLit = when (state.phase) {
+                                    PatternPhase.SHOWING -> if (state.isSequenceMode) state.activeLitCell == idx else idx in state.patternSet
+                                    PatternPhase.DELAY -> false
+                                    PatternPhase.INPUT -> idx in state.userInput
+                                    PatternPhase.FEEDBACK -> idx in state.patternSet || idx in state.userInput
+                                }
+                                val cellShape = RoundedCornerShape(14.dp)
+                                val bgBrush = when {
+                                    state.phase == PatternPhase.FEEDBACK && idx in state.patternSet && idx in state.userInput -> Brush.verticalGradient(
+                                        listOf(lerp(MindyColors.LogicEmerald, Color.White, 0.25f), MindyColors.LogicEmerald),
+                                    )
+                                    state.phase == PatternPhase.FEEDBACK && idx in state.patternSet -> Brush.verticalGradient(
+                                        listOf(MindyColors.HyperAmber.copy(alpha = 0.85f), MindyColors.HyperOrange.copy(alpha = 0.7f)),
+                                    )
+                                    state.phase == PatternPhase.FEEDBACK && idx in state.userInput -> Brush.verticalGradient(
+                                        listOf(lerp(MindyColors.SignalCoral, Color.White, 0.2f), MindyColors.SignalCoral),
+                                    )
+                                    isLit -> Brush.verticalGradient(
+                                        colorStops = arrayOf(
+                                            0.0f to MindyColors.HyperGold,
+                                            0.52f to MindyColors.HyperAmber,
+                                            1.0f to MindyColors.HyperOrange,
+                                        ),
+                                    )
+                                    else -> Brush.verticalGradient(
+                                        listOf(MindyColors.AbyssalDeep, MindyColors.AbyssalDeep),
+                                    )
+                                }
+                                val glowColor = when {
+                                    state.phase == PatternPhase.FEEDBACK && idx in state.patternSet && idx in state.userInput -> MindyColors.LogicEmerald
+                                    state.phase == PatternPhase.FEEDBACK && idx in state.userInput && idx !in state.patternSet -> MindyColors.SignalCoral
+                                    else -> MindyColors.HyperAmber
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxSize()
+                                        .then(
+                                            if (isLit) {
+                                                Modifier.shadow(
+                                                    elevation = 12.dp,
+                                                    shape = cellShape,
+                                                    ambientColor = glowColor,
+                                                    spotColor = glowColor,
+                                                )
+                                            } else {
+                                                Modifier
+                                            },
+                                        )
+                                        .clip(cellShape)
+                                        .background(bgBrush)
+                                        .border(
+                                            width = 1.dp,
+                                            color = if (isLit) Color.White.copy(alpha = 0.55f) else MindyColors.Hairline,
+                                            shape = cellShape,
+                                        )
+                                        .clickable(enabled = state.phase == PatternPhase.INPUT) { ctrl.tapCell(idx) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            EllipticalContactShadow(width = 240.dp, height = 24.dp)
+        }
+    }
+}

@@ -1,0 +1,356 @@
+package com.evertrail.mindy.games.memory
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.evertrail.mindy.core.designsystem.EllipticalContactShadow
+import com.evertrail.mindy.core.designsystem.MachinedTouchPad
+import com.evertrail.mindy.core.designsystem.MindyColors
+import com.evertrail.mindy.core.designsystem.MindyGlassButton
+import com.evertrail.mindy.core.designsystem.ObsidianCard
+import com.evertrail.mindy.core.neuro.AdaptiveStaircase
+import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.GameId
+import com.evertrail.mindy.core.neuro.TelemetryCalculator
+import com.evertrail.mindy.core.neuro.TrialEvent
+import com.evertrail.mindy.core.sensory.SensoryBridge
+import com.evertrail.mindy.engine.gamehost.BrainGamePlugin
+import com.evertrail.mindy.engine.gamehost.GameController
+import com.evertrail.mindy.engine.gamehost.GameHudState
+import com.evertrail.mindy.engine.gamehost.GameModeOption
+import com.evertrail.mindy.engine.gamehost.GameSummary
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+import kotlin.math.roundToInt
+import kotlin.random.Random
+
+private enum class EchoPhase { SHOWING, INPUT, FEEDBACK }
+
+private data class NumberEchoUiState(
+    val phase: EchoPhase = EchoPhase.SHOWING,
+    val shownDigit: String = "",
+    val typedDigits: String = "",
+    val expectedLength: Int = 4,
+    val lastCorrect: Boolean? = null,
+    val expectedAnswer: String = "",
+)
+
+private class NumberEchoController(
+    private val modeId: String,
+    private val staircase: AdaptiveStaircase,
+    private val sensory: SensoryBridge,
+    private val baselineLatencyMs: Long,
+) : GameController {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val totalRounds = 7
+    private var currentRound = 0
+    private var sequence = emptyList<Int>()
+    private var expected = ""
+    private var inputStartMs = 0L
+    private var isPaused = false
+    private var job: Job? = null
+    private val trials = mutableListOf<TrialEvent>()
+    private var longestSpan = 0
+
+    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier))
+    override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
+
+    private val _summary = MutableStateFlow<GameSummary?>(null)
+    override val summary: StateFlow<GameSummary?> = _summary.asStateFlow()
+
+    val uiState = MutableStateFlow(NumberEchoUiState())
+
+    override fun start() {
+        currentRound = 0
+        trials.clear()
+        nextRound()
+    }
+
+    override fun pause() {
+        isPaused = true
+        job?.cancel()
+    }
+
+    override fun resume() {
+        if (!isPaused) return
+        isPaused = false
+        if (uiState.value.phase != EchoPhase.INPUT) nextRound()
+    }
+
+    override fun stop() {
+        job?.cancel()
+        scope.cancel()
+    }
+
+    private fun rulePrompt(): String = when (modeId) {
+        "backward" -> "Enter digits in REVERSE order"
+        "sort" -> "Enter digits in ASCENDING order"
+        else -> "Enter digits in FORWARD order"
+    }
+
+    private fun nextRound() {
+        if (isPaused) return
+        if (currentRound >= totalRounds) {
+            finishSession()
+            return
+        }
+        currentRound++
+        val length = (3 + (staircase.currentTier + 1) / 2).coerceIn(3, 8)
+        sequence = List(length) { Random.nextInt(1, 10) }
+        expected = when (modeId) {
+            "backward" -> sequence.reversed().joinToString("")
+            "sort" -> sequence.sorted().joinToString("")
+            else -> sequence.joinToString("")
+        }
+
+        uiState.value = NumberEchoUiState(
+            phase = EchoPhase.SHOWING,
+            shownDigit = "",
+            typedDigits = "",
+            expectedLength = length,
+        )
+        updateHud("Memorize $length digits…")
+
+        job?.cancel()
+        job = scope.launch {
+            delay(450L)
+            for (d in sequence) {
+                sensory.onTone(d - 1)
+                uiState.value = uiState.value.copy(shownDigit = d.toString())
+                delay(620L)
+                uiState.value = uiState.value.copy(shownDigit = "")
+                delay(240L)
+            }
+            inputStartMs = System.currentTimeMillis()
+            uiState.value = uiState.value.copy(phase = EchoPhase.INPUT)
+            updateHud(rulePrompt())
+        }
+    }
+
+    fun pressDigit(digit: Int) {
+        val state = uiState.value
+        if (state.phase != EchoPhase.INPUT || isPaused) return
+        sensory.onTone(digit - 1)
+        val updated = state.typedDigits + digit.toString()
+        uiState.value = state.copy(typedDigits = updated)
+
+        if (updated.length >= expected.length) {
+            val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - inputStartMs, baselineLatencyMs)
+            val correct = updated == expected
+            if (correct) {
+                sensory.onHit()
+                if (expected.length > longestSpan) longestSpan = expected.length
+            } else {
+                sensory.onError()
+            }
+            staircase.recordTrial(correct)
+            trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
+            uiState.value = uiState.value.copy(
+                phase = EchoPhase.FEEDBACK,
+                lastCorrect = correct,
+                expectedAnswer = expected,
+            )
+            updateHud(if (correct) "Exact match!" else "Expected: $expected")
+            job?.cancel()
+            job = scope.launch {
+                delay(950L)
+                nextRound()
+            }
+        }
+    }
+
+    fun backspace() {
+        val state = uiState.value
+        if (state.phase != EchoPhase.INPUT || state.typedDigits.isEmpty()) return
+        sensory.haptics.rhythmPulse()
+        uiState.value = state.copy(typedDigits = state.typedDigits.dropLast(1))
+    }
+
+    private fun updateHud(hint: String) {
+        _hudState.value = GameHudState(
+            progressLabel = "Round $currentRound / $totalRounds",
+            progressFraction = (currentRound - 1).coerceAtLeast(0).toFloat() / totalRounds.toFloat(),
+            currentTier = staircase.currentTier,
+            accuracyPercent = (staircase.overallAccuracy * 100f).roundToInt(),
+            statusHint = hint,
+        )
+    }
+
+    private fun finishSession() {
+        _summary.value = GameSummary(
+            gameId = GameId.NUMBER_ECHO,
+            modeLabel = when (modeId) {
+                "backward" -> "Backward Span"
+                "sort" -> "Ascending Sort"
+                else -> "Forward Span"
+            },
+            accuracy = staircase.overallAccuracy,
+            medianRtMs = TelemetryCalculator.medianReactionTimeMs(trials),
+            endTier = staircase.currentTier,
+            trials = trials.toList(),
+            customMetricLabel = "Longest Span",
+            customMetricValue = if (longestSpan > 0) "$longestSpan digits" else "—",
+        )
+    }
+}
+
+class NumberEchoPlugin @Inject constructor() : BrainGamePlugin {
+    override val id = GameId.NUMBER_ECHO
+    override val title = "Number Echo"
+    override val category = CognitiveCategory.MEMORY
+    override val accentColor = MindyColors.MemoryAmber
+    override val instructionSummary =
+        "Listen and watch the glowing digit stream. Choose Forward, Backward, or Ascending Sort to actively exercise prefrontal working memory."
+    override val modes = listOf(
+        GameModeOption("backward", "Backward Span", "Recall digits in reverse order (DLPFC manipulation)."),
+        GameModeOption("sort", "Ascending Sort", "Mentally sort digits from lowest to highest."),
+        GameModeOption("forward", "Forward Span", "Classic sequential auditory-visual recall."),
+    )
+    override val supportsMemoryThread = true
+
+    @Composable
+    override fun CardPreviewGlyph(modifier: Modifier) {
+        Canvas(modifier = modifier) {
+            val cy = size.height / 2f
+            drawCircle(MindyColors.MemoryAmber.copy(alpha = 0.35f), 4.dp.toPx(), Offset(size.width * 0.22f, cy))
+            drawCircle(MindyColors.MemoryAmber.copy(alpha = 0.7f), 6.dp.toPx(), Offset(size.width * 0.5f, cy))
+            drawCircle(MindyColors.MemoryAmber, 8.dp.toPx(), Offset(size.width * 0.78f, cy))
+        }
+    }
+
+    override fun createController(
+        modeId: String,
+        initialTier: Int,
+        staircase: AdaptiveStaircase,
+        sensory: SensoryBridge,
+        baselineLatencyMs: Long,
+    ): GameController = NumberEchoController(modeId, staircase, sensory, baselineLatencyMs)
+
+    @Composable
+    override fun GameViewport(controller: GameController, modifier: Modifier) {
+        val ctrl = controller as NumberEchoController
+        val state by ctrl.uiState.collectAsState()
+
+        Column(
+            modifier = modifier
+                .fillMaxSize()
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                val stageBorder = when (state.phase) {
+                    EchoPhase.FEEDBACK -> if (state.lastCorrect == true) MindyColors.LogicEmerald.copy(alpha = 0.65f) else MindyColors.SignalCoral.copy(alpha = 0.7f)
+                    else -> MindyColors.Hairline
+                }
+                ObsidianCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(176.dp),
+                    cornerRadius = 22.dp,
+                    borderColor = stageBorder,
+                ) {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        when (state.phase) {
+                            EchoPhase.SHOWING -> {
+                                Text(
+                                    text = state.shownDigit.ifEmpty { "·" },
+                                    fontSize = 84.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MindyColors.HyperGold,
+                                )
+                            }
+                            EchoPhase.INPUT -> {
+                                Text(
+                                    text = state.typedDigits.padEnd(state.expectedLength, '_').toCharArray().joinToString(" "),
+                                    fontSize = 36.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MindyColors.TextPrimary,
+                                )
+                            }
+                            EchoPhase.FEEDBACK -> {
+                                Text(
+                                    text = if (state.lastCorrect == true) state.typedDigits else state.expectedAnswer,
+                                    fontSize = 40.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (state.lastCorrect == true) MindyColors.LogicEmerald else MindyColors.SignalCoral,
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                EllipticalContactShadow(width = 220.dp, height = 22.dp)
+            }
+
+            // Clean 3x3 Machined Keypad
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                for (row in 0..2) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        for (col in 1..3) {
+                            val digit = row * 3 + col
+                            MachinedTouchPad(
+                                accentColor = MindyColors.HyperAmber,
+                                onClick = { ctrl.pressDigit(digit) },
+                                modifier = Modifier.weight(1f),
+                                height = 58.dp,
+                                enabled = state.phase == EchoPhase.INPUT,
+                                cornerRadius = 16.dp,
+                            ) {
+                                Text(
+                                    text = digit.toString(),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = if (state.phase == EchoPhase.INPUT) MindyColors.TextPrimary else MindyColors.TextMuted,
+                                )
+                            }
+                        }
+                    }
+                }
+                MindyGlassButton(
+                    text = "DELETE",
+                    height = 50.dp,
+                    onClick = { ctrl.backspace() },
+                )
+            }
+        }
+    }
+}

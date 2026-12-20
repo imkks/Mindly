@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Mindy — Progress &amp; Journal</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Plus+Jakarta+Sans:wght@500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "on-primary": "#00363e",
+            "on-tertiary": "#472a00",
+            "secondary-fixed-dim": "#cebdff",
+            "error-container": "#93000a",
+            "on-secondary-fixed-variant": "#4f319c",
+            "outline": "#859397",
+            "surface-tint": "#2fd9f4",
+            "surface-container-lowest": "#0c0e14",
+            "on-surface": "#e1e2eb",
+            "primary-container": "#22d3ee",
+            "on-surface-variant": "#bbc9cd",
+            "on-secondary-container": "#bea8ff",
+            "inverse-primary": "#006877",
+            "tertiary-container": "#ffb147",
+            "surface": "#11131a",
+            "on-primary-container": "#005763",
+            "surface-container-low": "#191b22",
+            "secondary": "#cebdff",
+            "surface-dim": "#11131a",
+            "surface-container-highest": "#33353c",
+            "inverse-on-surface": "#2e3037",
+            "surface-container-high": "#282a31",
+            "surface-container": "#1d1f26",
+            "on-error": "#690005",
+            "background": "#11131a",
+            "surface-variant": "#33353c",
+            "on-secondary-fixed": "#21005e",
+            "on-error-container": "#ffdad6",
+            "secondary-container": "#4f319c",
+            "tertiary-fixed": "#ffddb8",
+            "tertiary-fixed-dim": "#ffb95f",
+            "primary-fixed-dim": "#2fd9f4",
+            "on-tertiary-container": "#704500",
+            "outline-variant": "#3c494c",
+            "on-tertiary-fixed": "#2a1700",
+            "primary": "#8aebff",
+            "surface-bright": "#373940",
+            "primary-fixed": "#a2eeff",
+            "on-primary-fixed-variant": "#004e5a",
+            "on-tertiary-fixed-variant": "#653e00",
+            "on-secondary": "#381385",
+            "on-background": "#e1e2eb",
+            "secondary-fixed": "#e8ddff",
+            "on-primary-fixed": "#001f25",
+            "error": "#ffb4ab",
+            "inverse-surface": "#e1e2eb",
+            "tertiary": "#ffd6a7"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "space-xl": "2.5rem",
+            "space-md": "1rem",
+            "gutter": "1rem",
+            "space-sm": "0.5rem",
+            "space-xs": "0.25rem",
+            "space-lg": "1.5rem",
+            "margin": "1.5rem"
+          },
+          "fontFamily": {
+            "body-md": ["Inter"],
+            "label-lg": ["Inter"],
+            "headline-sm": ["Plus Jakarta Sans"],
+            "label-md": ["Inter"],
+            "headline-md": ["Plus Jakarta Sans"],
+            "body-sm": ["Inter"],
+            "display-lg-mobile": ["Plus Jakarta Sans"],
+            "headline-lg": ["Plus Jakarta Sans"],
+            "display-lg": ["Plus Jakarta Sans"],
+            "body-lg": ["Inter"],
+            "label-sm": ["Inter"]
+          },
+          "fontSize": {
+            "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "label-lg": ["14px", { "lineHeight": "20px", "letterSpacing": "0.01em", "fontWeight": "500" }],
+            "headline-sm": ["18px", { "lineHeight": "24px", "letterSpacing": "-0.005em", "fontWeight": "600" }],
+            "label-md": ["12px", { "lineHeight": "16px", "letterSpacing": "0.02em", "fontWeight": "500" }],
+            "headline-md": ["22px", { "lineHeight": "28px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+            "body-sm": ["12px", { "lineHeight": "18px", "fontWeight": "400" }],
+            "display-lg-mobile": ["32px", { "lineHeight": "38px", "letterSpacing": "-0.02em", "fontWeight": "600" }],
+            "headline-lg": ["28px", { "lineHeight": "34px", "letterSpacing": "-0.015em", "fontWeight": "600" }],
+            "display-lg": ["40px", { "lineHeight": "48px", "letterSpacing": "-0.02em", "fontWeight": "600" }],
+            "body-lg": ["16px", { "lineHeight": "24px", "fontWeight": "400" }],
+            "label-sm": ["11px", { "lineHeight": "14px", "letterSpacing": "0.04em", "fontWeight": "600" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .obsidian-canvas {
+      background-color: #07090F;
+      background-image:
+        radial-gradient(ellipse 80% 45% at 50% -10%, rgba(16, 185, 129, 0.14), transparent 70%),
+        radial-gradient(circle at 85% 20%, rgba(34, 211, 238, 0.06), transparent 45%);
+    }
+
+    .obsidian-glass {
+      background: rgba(15, 23, 42, 0.55);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.16);
+    }
+
+    .obsidian-glass-interactive {
+      transition: transform 200ms ease, border-color 200ms ease, background-color 200ms ease;
+    }
+
+    .obsidian-glass-interactive:hover {
+      background: rgba(20, 29, 51, 0.65);
+      border-color: rgba(255, 255, 255, 0.14);
+    }
+
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+
+    .hairline-divider-v {
+      width: 1px;
+      background: linear-gradient(180deg, transparent, rgba(255, 255, 255, 0.1), transparent);
+    }
+
+    /* Semantic Domain Accents */
+    .domain-cyan-text { color: #22D3EE; }
+    .domain-emerald-text { color: #10B981; }
+    .domain-amber-text { color: #F59E0B; }
+    .domain-violet-text { color: #A78BFA; }
+    .domain-magenta-text { color: #F472B6; }
+
+    .domain-cyan-dot { background-color: #22D3EE; box-shadow: 0 0 10px rgba(34, 211, 238, 0.6); }
+    .domain-emerald-dot { background-color: #10B981; box-shadow: 0 0 10px rgba(16, 185, 129, 0.6); }
+    .domain-amber-dot { background-color: #F59E0B; box-shadow: 0 0 10px rgba(245, 158, 11, 0.6); }
+    .domain-violet-dot { background-color: #A78BFA; box-shadow: 0 0 10px rgba(167, 139, 250, 0.6); }
+    .domain-magenta-dot { background-color: #F472B6; box-shadow: 0 0 10px rgba(244, 114, 182, 0.6); }
+
+    .progress-track {
+      background: rgba(255, 255, 255, 0.06);
+    }
+
+    .bar-cyan {
+      background: linear-gradient(90deg, rgba(34, 211, 238, 0.65), #22D3EE);
+      box-shadow: 0 0 14px rgba(34, 211, 238, 0.35);
+    }
+    .bar-violet {
+      background: linear-gradient(90deg, rgba(167, 139, 250, 0.65), #A78BFA);
+      box-shadow: 0 0 14px rgba(167, 139, 250, 0.35);
+    }
+    .bar-amber {
+      background: linear-gradient(90deg, rgba(245, 158, 11, 0.65), #F59E0B);
+      box-shadow: 0 0 14px rgba(245, 158, 11, 0.35);
+    }
+    .bar-magenta {
+      background: linear-gradient(90deg, rgba(244, 114, 182, 0.65), #F472B6);
+      box-shadow: 0 0 14px rgba(244, 114, 182, 0.35);
+    }
+    .bar-emerald {
+      background: linear-gradient(90deg, rgba(16, 185, 129, 0.65), #10B981);
+      box-shadow: 0 0 14px rgba(16, 185, 129, 0.35);
+    }
+
+    .tier-pill {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .pb-safe {
+      padding-bottom: env(safe-area-inset-bottom, 0px);
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="obsidian-canvas text-on-surface min-h-screen antialiased selection:bg-primary-container/30 selection:text-primary">
+<!-- TopAppBar -->
+<header class="sticky top-0 z-40 w-full bg-surface-container/60 dark:bg-surface-container/60 backdrop-blur-xl">
+<div class="max-w-[1200px] mx-auto flex justify-between items-center w-full px-6 py-3">
+<div class="flex items-center gap-3">
+<span class="material-symbols-outlined text-primary dark:text-primary text-[24px]" data-icon="neurology">neurology</span>
+<span class="text-headline-md font-headline-md font-semibold text-on-surface dark:text-on-surface tracking-tight">Mindy</span>
+</div>
+<!-- Desktop Navigation Cluster -->
+<nav aria-label="Primary Navigation" class="hidden md:flex items-center gap-2">
+<a class="px-4 py-2 rounded-full text-label-lg font-label-lg text-on-surface-variant dark:text-on-surface-variant hover:bg-surface-container-high dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-on-surface transition-all duration-200 flex items-center gap-2" href="#games">
+<span class="material-symbols-outlined text-[18px]" data-icon="sports_esports">sports_esports</span>
+<span>Games</span>
+</a>
+<a class="px-4 py-2 rounded-full text-label-lg font-label-lg text-on-surface-variant dark:text-on-surface-variant hover:bg-surface-container-high dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-on-surface transition-all duration-200 flex items-center gap-2" href="#telemetry">
+<span class="material-symbols-outlined text-[18px]" data-icon="analytics">analytics</span>
+<span>Telemetry</span>
+</a>
+<a aria-current="page" class="px-4 py-2 rounded-full text-label-lg font-label-lg bg-primary-container/20 dark:bg-primary-container/20 text-primary dark:text-primary font-semibold transition-all duration-200 flex items-center gap-2" href="#progress">
+<span class="material-symbols-outlined text-[18px]" data-icon="trending_up">trending_up</span>
+<span>Progress</span>
+</a>
+</nav>
+<button aria-label="Toggle audio" class="w-10 h-10 rounded-full flex items-center justify-center text-on-surface-variant dark:text-on-surface-variant hover:bg-surface-container-high dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-on-surface active:scale-95 transition-all duration-200" id="soundToggle" type="button">
+<span class="material-symbols-outlined text-[22px]" data-icon="volume_up">volume_up</span>
+</button>
+</div>
+</header>
+<!-- Main Content Canvas -->
+<main class="max-w-[1200px] mx-auto px-margin sm:px-8 pt-6 pb-32 md:pb-16 space-y-space-xl">
+<!-- Page Header -->
+<section class="space-y-space-xs">
+<h1 class="font-display-lg-mobile text-display-lg-mobile md:font-headline-lg md:text-headline-lg font-bold text-on-surface tracking-tight">
+        Progress &amp; Journal
+      </h1>
+<p class="font-body-md text-body-md text-on-surface-variant">
+        Network coverage, training runs &amp; earned strategy cards.
+      </p>
+</section>
+<!-- Top Hero Glass Summary Strip -->
+<section aria-label="Training Summary">
+<div class="obsidian-glass rounded-xl p-space-lg">
+<div class="grid grid-cols-3 items-center text-center">
+<!-- Column 1: Sessions -->
+<div class="flex flex-col items-center justify-center px-2">
+<span class="font-headline-lg text-headline-lg md:font-display-lg md:text-display-lg tabular-nums domain-cyan-text">24</span>
+<span class="mt-1 font-label-sm text-label-sm text-on-surface-variant tracking-wider">SESSIONS</span>
+</div>
+<!-- Column 2: Explored (with vertical hairlines) -->
+<div class="relative flex flex-col items-center justify-center px-2">
+<div class="hairline-divider-v absolute left-0 top-1 bottom-1"></div>
+<span class="font-headline-lg text-headline-lg md:font-display-lg md:text-display-lg tabular-nums domain-emerald-text">18 / 46</span>
+<span class="mt-1 font-label-sm text-label-sm text-on-surface-variant tracking-wider">EXPLORED</span>
+<div class="hairline-divider-v absolute right-0 top-1 bottom-1"></div>
+</div>
+<!-- Column 3: Avg Acc -->
+<div class="flex flex-col items-center justify-center px-2">
+<span class="font-headline-lg text-headline-lg md:font-display-lg md:text-display-lg tabular-nums domain-amber-text">86%</span>
+<span class="mt-1 font-label-sm text-label-sm text-on-surface-variant tracking-wider">AVG ACC</span>
+</div>
+</div>
+</div>
+</section>
+<!-- Main Bento Grid: 5-Network Coverage + Recent Sessions -->
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-space-xl lg:gap-space-lg items-start">
+<!-- Second Section: 5-NETWORK COVERAGE -->
+<section aria-labelledby="coverage-heading" class="lg:col-span-5">
+<div class="obsidian-glass rounded-xl p-space-lg space-y-5">
+<div class="flex items-center justify-between">
+<h2 class="font-label-sm text-label-sm text-on-surface-variant tracking-widest" id="coverage-heading">
+              5-NETWORK COVERAGE
+            </h2>
+<span class="font-label-md text-label-md text-on-surface-variant tabular-nums">39% Total</span>
+</div>
+<div class="space-y-4">
+<!-- Speed -->
+<div class="space-y-1.5">
+<div class="flex items-center justify-between">
+<span class="font-label-lg text-label-lg text-on-surface">Speed</span>
+<span class="font-label-md text-label-md tabular-nums domain-cyan-text">4/5</span>
+</div>
+<div class="w-full h-2 rounded-full progress-track overflow-hidden">
+<div class="h-full rounded-full bar-cyan" style="width: 80%;"></div>
+</div>
+</div>
+<!-- Focus -->
+<div class="space-y-1.5">
+<div class="flex items-center justify-between">
+<span class="font-label-lg text-label-lg text-on-surface">Focus</span>
+<span class="font-label-md text-label-md tabular-nums domain-violet-text">6/12</span>
+</div>
+<div class="w-full h-2 rounded-full progress-track overflow-hidden">
+<div class="h-full rounded-full bar-violet" style="width: 50%;"></div>
+</div>
+</div>
+<!-- Memory -->
+<div class="space-y-1.5">
+<div class="flex items-center justify-between">
+<span class="font-label-lg text-label-lg text-on-surface">Memory</span>
+<span class="font-label-md text-label-md tabular-nums domain-amber-text">4/10</span>
+</div>
+<div class="w-full h-2 rounded-full progress-track overflow-hidden">
+<div class="h-full rounded-full bar-amber" style="width: 40%;"></div>
+</div>
+</div>
+<!-- Flexibility -->
+<div class="space-y-1.5">
+<div class="flex items-center justify-between">
+<span class="font-label-lg text-label-lg text-on-surface">Flexibility</span>
+<span class="font-label-md text-label-md tabular-nums domain-magenta-text">2/9</span>
+</div>
+<div class="w-full h-2 rounded-full progress-track overflow-hidden">
+<div class="h-full rounded-full bar-magenta" style="width: 22.2%;"></div>
+</div>
+</div>
+<!-- Logic -->
+<div class="space-y-1.5">
+<div class="flex items-center justify-between">
+<span class="font-label-lg text-label-lg text-on-surface">Logic</span>
+<span class="font-label-md text-label-md tabular-nums domain-emerald-text">2/10</span>
+</div>
+<div class="w-full h-2 rounded-full progress-track overflow-hidden">
+<div class="h-full rounded-full bar-emerald" style="width: 20%;"></div>
+</div>
+</div>
+</div>
+</div>
+</section>
+<!-- Third Section: RECENT SESSIONS -->
+<section aria-labelledby="sessions-heading" class="lg:col-span-7 space-y-space-md">
+<div class="flex items-center justify-between px-1">
+<h2 class="font-label-sm text-label-sm text-on-surface-variant tracking-widest" id="sessions-heading">
+            RECENT SESSIONS
+          </h2>
+<span class="font-label-md text-label-md text-on-surface-variant">Latest 3 runs</span>
+</div>
+<div class="space-y-space-md">
+<!-- Session Card 1: Bias Mirror -->
+<article class="obsidian-glass obsidian-glass-interactive rounded-xl p-space-lg space-y-3 cursor-pointer active:scale-[0.99]">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="w-2 h-2 rounded-full domain-emerald-dot"></span>
+<span class="font-label-sm text-label-sm domain-emerald-text tracking-wider">LOGIC • MARKOV AI DUEL</span>
+</div>
+<span class="tier-pill px-2.5 py-0.5 rounded-full font-label-sm text-label-sm text-on-surface tabular-nums">T4</span>
+</div>
+<div class="flex items-baseline justify-between gap-4">
+<h3 class="font-headline-sm text-headline-sm text-on-surface">Bias Mirror</h3>
+<span class="font-label-lg text-label-lg text-on-surface-variant tabular-nums shrink-0">88% • 342 ms</span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant truncate">
+              Break predictable rhythmic patterns when countering adaptive opponents.
+            </p>
+</article>
+<!-- Session Card 2: Dual Attention -->
+<article class="obsidian-glass obsidian-glass-interactive rounded-xl p-space-lg space-y-3 cursor-pointer active:scale-[0.99]">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="w-2 h-2 rounded-full domain-violet-dot"></span>
+<span class="font-label-sm text-label-sm domain-violet-text tracking-wider">FOCUS • ECLIPSE MOT</span>
+</div>
+<span class="tier-pill px-2.5 py-0.5 rounded-full font-label-sm text-label-sm text-on-surface tabular-nums">T4</span>
+</div>
+<div class="flex items-baseline justify-between gap-4">
+<h3 class="font-headline-sm text-headline-sm text-on-surface">Dual Attention</h3>
+<span class="font-label-lg text-label-lg text-on-surface-variant tabular-nums shrink-0">88% • 342 ms</span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant truncate">
+              Anchor gaze at the centroid to track occluded targets without saccadic drift.
+            </p>
+</article>
+<!-- Session Card 3: Room Recall 3D -->
+<article class="obsidian-glass obsidian-glass-interactive rounded-xl p-space-lg space-y-3 cursor-pointer active:scale-[0.99]">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="w-2 h-2 rounded-full domain-amber-dot"></span>
+<span class="font-label-sm text-label-sm domain-amber-text tracking-wider">MEMORY • ROTATING 2.5D CHAMBER</span>
+</div>
+<span class="tier-pill px-2.5 py-0.5 rounded-full font-label-sm text-label-sm text-on-surface tabular-nums">T4</span>
+</div>
+<div class="flex items-baseline justify-between gap-4">
+<h3 class="font-headline-sm text-headline-sm text-on-surface">Room Recall 3D</h3>
+<span class="font-label-lg text-label-lg text-on-surface-variant tabular-nums shrink-0">88% • 342 ms</span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant truncate">
+              Encode spatial landmarks relative to room corners before camera rotation.
+            </p>
+</article>
+</div>
+</section>
+</div>
+</main>
+<!-- Mobile Floating BottomNavBar -->
+<nav aria-label="Bottom Navigation" class="md:hidden fixed bottom-0 left-0 w-full z-50 flex justify-around items-center px-4 pb-safe pointer-events-none">
+<div class="pointer-events-auto w-full flex justify-around items-center bg-surface-container/80 dark:bg-surface-container/80 backdrop-blur-xl floating pill rounded-full mx-6 mb-4 py-1.5 px-2">
+<a class="flex flex-col items-center justify-center text-on-surface-variant dark:text-on-surface-variant px-4 py-2 rounded-full hover:bg-surface-container-high dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-on-surface active:scale-95 transition-all duration-200" href="#games">
+<span class="material-symbols-outlined text-[22px]" data-icon="sports_esports">sports_esports</span>
+<span class="text-label-sm font-label-sm mt-0.5">Games</span>
+</a>
+<a class="flex flex-col items-center justify-center text-on-surface-variant dark:text-on-surface-variant px-4 py-2 rounded-full hover:bg-surface-container-high dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-on-surface active:scale-95 transition-all duration-200" href="#telemetry">
+<span class="material-symbols-outlined text-[22px]" data-icon="analytics">analytics</span>
+<span class="text-label-sm font-label-sm mt-0.5">Telemetry</span>
+</a>
+<a aria-current="page" class="flex flex-col items-center justify-center bg-primary-container/20 dark:bg-primary-container/20 text-primary dark:text-primary rounded-full px-4 py-2 active:scale-95 transition-all duration-200" href="#progress">
+<span class="material-symbols-outlined text-[22px]" data-icon="trending_up">trending_up</span>
+<span class="text-label-sm font-label-sm mt-0.5">Progress</span>
+</a>
+</div>
+</nav>
+<script>
+    const soundBtn = document.getElementById('soundToggle');
+    if (soundBtn) {
+      soundBtn.addEventListener('click', () => {
+        const icon = soundBtn.querySelector('.material-symbols-outlined');
+        if (icon.textContent.trim() === 'volume_up') {
+          icon.textContent = 'volume_off';
+        } else {
+          icon.textContent = 'volume_up';
+        }
+      });
+    }
+  </script>
+</body></html>

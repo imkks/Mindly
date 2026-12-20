@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Subtle outer cyan-violet glow halo -->
+    <path
+        android:pathData="M28,70 L28,39 C28,36 31.8,34.8 33.8,37.1 L54,59.5 L74.2,37.1 C76.2,34.8 80,36 80,39 L80,70"
+        android:strokeColor="#22D3EE"
+        android:strokeAlpha="0.28"
+        android:strokeWidth="12"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <!-- Primary luminous wave ribbon forming abstract M -->
+    <path
+        android:pathData="M28,70 L28,39 C28,36 31.8,34.8 33.8,37.1 L54,59.5"
+        android:strokeColor="#22D3EE"
+        android:strokeWidth="6.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M54,59.5 L74.2,37.1 C76.2,34.8 80,36 80,39 L80,70"
+        android:strokeColor="#A78BFA"
+        android:strokeWidth="6.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <!-- Synaptic nodes -->
+    <path
+        android:fillColor="#FBBF24"
+        android:pathData="M54,59.5m-4.2,0a4.2,4.2 0,1 1,8.4 0a4.2,4.2 0,1 1,-8.4 0" />
+    <path
+        android:fillColor="#22D3EE"
+        android:pathData="M28,70m-3.2,0a3.2,3.2 0,1 1,6.4 0a3.2,3.2 0,1 1,-6.4 0" />
+    <path
+        android:fillColor="#A78BFA"
+        android:pathData="M80,70m-3.2,0a3.2,3.2 0,1 1,6.4 0a3.2,3.2 0,1 1,-6.4 0" />
+</vector>

@@ -1,0 +1,531 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Mindy — Device Touch Calibration (10s Latency Lab)</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Plus+Jakarta+Sans:wght@600;700;800&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "tertiary-fixed-dim": "#c6c6c6",
+            "tertiary-container": "#b1b1b1",
+            "primary-container": "#f59e0b",
+            "secondary-fixed-dim": "#2fd9f4",
+            "secondary-container": "#00cbe6",
+            "on-tertiary-fixed-variant": "#464747",
+            "primary-fixed-dim": "#ffb95f",
+            "on-secondary-fixed": "#001f25",
+            "secondary-fixed": "#a2eeff",
+            "on-surface-variant": "#d8c3ad",
+            "error-container": "#93000a",
+            "primary": "#ffc174",
+            "error": "#ffb4ab",
+            "secondary": "#5de6ff",
+            "tertiary-fixed": "#e3e2e2",
+            "surface-container": "#142032",
+            "on-secondary-fixed-variant": "#004e5a",
+            "background": "#071325",
+            "inverse-primary": "#855300",
+            "inverse-surface": "#d7e3fc",
+            "on-error-container": "#ffdad6",
+            "surface-container-low": "#101c2e",
+            "on-primary-fixed": "#2a1700",
+            "on-tertiary-fixed": "#1a1c1c",
+            "on-primary": "#472a00",
+            "on-primary-container": "#613b00",
+            "on-background": "#d7e3fc",
+            "outline": "#a08e7a",
+            "surface-container-highest": "#2a3548",
+            "on-tertiary-container": "#434444",
+            "surface": "#071325",
+            "on-tertiary": "#2f3131",
+            "surface-container-lowest": "#030e20",
+            "surface-container-high": "#1f2a3d",
+            "surface-dim": "#071325",
+            "primary-fixed": "#ffddb8",
+            "tertiary": "#cdcccc",
+            "on-surface": "#d7e3fc",
+            "outline-variant": "#534434",
+            "inverse-on-surface": "#253144",
+            "surface-bright": "#2e394d",
+            "on-primary-fixed-variant": "#653e00",
+            "surface-variant": "#2a3548",
+            "surface-tint": "#ffb95f",
+            "on-error": "#690005",
+            "on-secondary": "#00363e",
+            "on-secondary-container": "#00515d"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "space-md": "1rem",
+            "space-xl": "2rem",
+            "space-xs": "0.25rem",
+            "space-lg": "1.5rem",
+            "gutter": "1rem",
+            "margin": "1.25rem",
+            "space-sm": "0.5rem"
+          },
+          "fontFamily": {
+            "body-lg": [
+              "Inter"
+            ],
+            "headline-lg": [
+              "Plus Jakarta Sans"
+            ],
+            "label-sm": [
+              "Inter"
+            ],
+            "title-lg": [
+              "Plus Jakarta Sans"
+            ],
+            "headline-sm": [
+              "Plus Jakarta Sans"
+            ],
+            "display-lg": [
+              "Plus Jakarta Sans"
+            ],
+            "display-lg-mobile": [
+              "Plus Jakarta Sans"
+            ],
+            "title-md": [
+              "Inter"
+            ],
+            "body-md": [
+              "Inter"
+            ],
+            "label-lg": [
+              "Inter"
+            ],
+            "headline-md": [
+              "Plus Jakarta Sans"
+            ]
+          },
+          "fontSize": {
+            "body-lg": [
+              "16px",
+              {
+                "lineHeight": "24px",
+                "fontWeight": "400"
+              }
+            ],
+            "headline-lg": [
+              "28px",
+              {
+                "lineHeight": "34px",
+                "letterSpacing": "-0.01em",
+                "fontWeight": "700"
+              }
+            ],
+            "label-sm": [
+              "12px",
+              {
+                "lineHeight": "16px",
+                "letterSpacing": "0.02em",
+                "fontWeight": "500"
+              }
+            ],
+            "title-lg": [
+              "18px",
+              {
+                "lineHeight": "24px",
+                "fontWeight": "600"
+              }
+            ],
+            "headline-sm": [
+              "20px",
+              {
+                "lineHeight": "26px",
+                "fontWeight": "600"
+              }
+            ],
+            "display-lg": [
+              "40px",
+              {
+                "lineHeight": "48px",
+                "letterSpacing": "-0.02em",
+                "fontWeight": "700"
+              }
+            ],
+            "display-lg-mobile": [
+              "32px",
+              {
+                "lineHeight": "38px",
+                "letterSpacing": "-0.02em",
+                "fontWeight": "700"
+              }
+            ],
+            "title-md": [
+              "16px",
+              {
+                "lineHeight": "22px",
+                "fontWeight": "600"
+              }
+            ],
+            "body-md": [
+              "14px",
+              {
+                "lineHeight": "20px",
+                "fontWeight": "400"
+              }
+            ],
+            "label-lg": [
+              "14px",
+              {
+                "lineHeight": "18px",
+                "letterSpacing": "0.01em",
+                "fontWeight": "600"
+              }
+            ],
+            "headline-md": [
+              "24px",
+              {
+                "lineHeight": "30px",
+                "letterSpacing": "-0.01em",
+                "fontWeight": "700"
+              }
+            ]
+          }
+        },
+      },
+    }
+  </script>
+<style>
+    :root {
+      --plinth-top: #16355C;
+      --plinth-bottom: #001F3F;
+      --silver-bevel: rgba(192, 192, 192, 0.42);
+      --gold-core: #FFD700;
+      --amber-core: #F59E0B;
+      --orange-core: #EA580C;
+      --cyan-accent: #22D3EE;
+    }
+
+    body {
+      background-color: #071325;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    /* Machined 3D Spatial Plinth */
+    .machined-plinth {
+      background: linear-gradient(180deg, var(--plinth-top) 0%, var(--plinth-bottom) 100%);
+      border-top: 1px solid var(--silver-bevel);
+      box-shadow:
+        0 2px 6px rgba(0, 0, 0, 0.8),
+        0 12px 28px rgba(0, 0, 0, 0.65),
+        inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    }
+
+    .machined-plinth-interactive {
+      transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 150ms ease;
+    }
+
+    .machined-plinth-interactive:active {
+      transform: translateY(2px) scale(0.97);
+      box-shadow:
+        0 1px 3px rgba(0, 0, 0, 0.85),
+        0 5px 12px rgba(0, 0, 0, 0.6);
+    }
+
+    /* Focus-visible gold ring */
+    .focus-gold:focus-visible {
+      outline: 2px solid #FFD700;
+      outline-offset: 3px;
+    }
+
+    /* Perspective-tilted spatial grid floor */
+    .spatial-grid-floor {
+      background-image:
+        linear-gradient(to right, rgba(34, 211, 238, 0.14) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(34, 211, 238, 0.14) 1px, transparent 1px);
+      background-size: 36px 36px;
+      transform: perspective(650px) rotateX(62deg);
+      transform-origin: bottom center;
+      mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0.25) 55%, transparent 100%);
+      -webkit-mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0.25) 55%, transparent 100%);
+    }
+
+    /* 3D LED Pips */
+    .led-pip-lit {
+      background: radial-gradient(circle at 35% 30%, #FFF7CC 0%, #FFD700 42%, #F59E0B 80%, #B45309 100%);
+      box-shadow:
+        0 0 12px rgba(255, 215, 0, 0.75),
+        0 0 24px rgba(245, 158, 11, 0.4),
+        inset 0 1px 2px rgba(255, 255, 255, 0.85);
+    }
+
+    .led-pip-socket {
+      background: radial-gradient(circle at 50% 55%, #071325 0%, #030A16 100%);
+      box-shadow:
+        inset 0 2px 4px rgba(0, 0, 0, 0.9),
+        0 1px 0 rgba(192, 192, 192, 0.18);
+    }
+
+    /* Concentric Target Assembly */
+    .target-outer-bezel {
+      background: conic-gradient(
+        from 210deg,
+        #7C8A9E 0deg,
+        #E2E8F0 45deg,
+        #475569 115deg,
+        #1E293B 190deg,
+        #94A3B8 260deg,
+        #E2E8F0 315deg,
+        #7C8A9E 360deg
+      );
+      box-shadow:
+        0 16px 36px rgba(0, 0, 0, 0.8),
+        0 4px 10px rgba(0, 0, 0, 0.75),
+        inset 0 2px 3px rgba(255, 255, 255, 0.45);
+    }
+
+    .target-navy-well {
+      background: radial-gradient(circle at 50% 35%, #16355C 0%, #08182E 68%, #030C1A 100%);
+      box-shadow:
+        inset 0 6px 16px rgba(0, 0, 0, 0.9),
+        inset 0 -2px 6px rgba(34, 211, 238, 0.15);
+    }
+
+    /* Active Gold-to-Amber-to-Orange Energy Core */
+    .energy-core-orb {
+      background: radial-gradient(circle at 36% 30%, #FFFBEB 0%, #FFD700 28%, #F59E0B 66%, #EA580C 100%);
+      box-shadow:
+        0 0 24px rgba(255, 215, 0, 0.65),
+        0 0 48px rgba(245, 158, 11, 0.42),
+        0 0 4px 2px rgba(34, 211, 238, 0.55),
+        0 10px 22px rgba(0, 0, 0, 0.75);
+      animation: corePulse 2.2s ease-in-out infinite;
+    }
+
+    .energy-core-orb:active {
+      transform: translate3d(0, 2px, 0) scale(0.94);
+      box-shadow:
+        0 0 36px rgba(255, 215, 0, 0.95),
+        0 0 64px rgba(245, 158, 11, 0.65),
+        0 0 6px 3px rgba(34, 211, 238, 0.8);
+    }
+
+    @keyframes corePulse {
+      0%, 100% {
+        transform: translate3d(0, 0, 0) scale(1);
+        filter: brightness(1);
+      }
+      50% {
+        transform: translate3d(0, 0, 0) scale(1.045);
+        filter: brightness(1.08);
+      }
+    }
+
+    /* 3D Glass Pill Button */
+    .glass-pill-btn {
+      background: linear-gradient(180deg, rgba(22, 53, 92, 0.72) 0%, rgba(7, 19, 37, 0.88) 100%);
+      border-top: 1px solid rgba(192, 192, 192, 0.38);
+      border-left: 1px solid rgba(192, 192, 192, 0.14);
+      border-right: 1px solid rgba(192, 192, 192, 0.14);
+      border-bottom: 1px solid rgba(0, 0, 0, 0.6);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      box-shadow:
+        0 4px 12px rgba(0, 0, 0, 0.65),
+        inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    }
+
+    /* Parallax depth layers */
+    .parallax-layer {
+      transition: transform 180ms ease-out;
+      will-change: transform;
+    }
+
+    /* Reduced Motion Accessibility Fallback */
+    @media (prefers-reduced-motion: reduce) {
+      .energy-core-orb {
+        animation: none !important;
+      }
+      .parallax-layer,
+      .machined-plinth-interactive,
+      .spatial-grid-floor {
+        transition: none !important;
+        transform: none !important;
+      }
+      .spatial-grid-floor {
+        transform: perspective(650px) rotateX(62deg) !important;
+      }
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-background text-on-background antialiased min-h-screen flex justify-center overflow-x-hidden">
+<!-- 390px Mobile Viewport Shell -->
+<div class="relative w-full max-w-[390px] min-h-screen flex flex-col justify-between px-margin pt-space-md pb-space-lg overflow-hidden">
+<!-- Ambient Overhead Gold-Cyan Spotlight -->
+<div aria-hidden="true" class="pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 w-[360px] h-[360px] rounded-full opacity-35 blur-3xl" style="background: radial-gradient(circle, rgba(255, 215, 0, 0.28) 0%, rgba(34, 211, 238, 0.18) 45%, transparent 72%);"></div>
+<!-- Perspective-Tilted Spatial Grid Floor -->
+<div aria-hidden="true" class="pointer-events-none absolute bottom-0 left-1/2 -translate-x-1/2 w-[540px] h-[240px] overflow-hidden z-0">
+<div class="spatial-grid-floor w-full h-full"></div>
+</div>
+<!-- 1. Top 3D Machined HUD -->
+<header class="relative z-10 flex items-center justify-between w-full">
+<!-- Left: Glossy rounded-square Mindy emblem tile + Latency Lab title -->
+<div class="flex items-center gap-space-sm">
+<div class="machined-plinth w-10 h-10 rounded-xl flex items-center justify-center relative overflow-hidden">
+<div aria-hidden="true" class="absolute inset-0 bg-gradient-to-br from-white/15 via-transparent to-transparent pointer-events-none"></div>
+<span class="material-symbols-outlined text-primary text-[22px]" style="font-variation-settings: 'FILL' 1;">psychology</span>
+</div>
+<div class="flex flex-col">
+<span class="font-title-lg text-title-lg text-on-surface tracking-tight">Latency Lab</span>
+</div>
+</div>
+<!-- Right: Circular machined Close button -->
+<button aria-label="Close calibration" class="machined-plinth machined-plinth-interactive focus-gold w-10 h-10 rounded-full flex items-center justify-center text-tertiary hover:text-on-surface cursor-pointer" type="button">
+<span class="material-symbols-outlined text-[20px]">close</span>
+</button>
+</header>
+<!-- 2. Header Block -->
+<section class="relative z-10 flex flex-col items-center text-center mt-space-md">
+<h1 class="font-display-lg-mobile text-display-lg-mobile text-on-surface tracking-tight">
+        Device Touch Calibration
+      </h1>
+<p class="font-body-md text-body-md text-tertiary mt-space-xs" id="calibration-subtitle">
+        Tap the core the instant it flashes gold (4 / 6)
+      </p>
+<!-- 6 Illuminated 3D LED Indicator Pips -->
+<div aria-label="4 of 6 calibration taps completed" class="flex items-center justify-center gap-3 mt-space-md" id="led-pips" role="status">
+<span class="led-pip-lit w-3.5 h-3.5 rounded-full transition-all duration-200"></span>
+<span class="led-pip-lit w-3.5 h-3.5 rounded-full transition-all duration-200"></span>
+<span class="led-pip-lit w-3.5 h-3.5 rounded-full transition-all duration-200"></span>
+<span class="led-pip-lit w-3.5 h-3.5 rounded-full transition-all duration-200"></span>
+<span class="led-pip-socket w-3.5 h-3.5 rounded-full transition-all duration-200"></span>
+<span class="led-pip-socket w-3.5 h-3.5 rounded-full transition-all duration-200"></span>
+</div>
+</section>
+<!-- 3. Centerpiece: Hyperreal 3D Concentric Calibration Target -->
+<main class="relative z-10 flex flex-col items-center justify-center my-space-md">
+<!-- Radial Spotlight + 4 Parallax Depth Layers -->
+<div class="relative w-[248px] h-[248px] flex items-center justify-center" id="target-stage">
+<!-- Layer 1: Deep Elliptical Contact Shadow -->
+<div aria-hidden="true" class="parallax-layer absolute -bottom-5 left-1/2 -translate-x-1/2 w-[200px] h-[34px] rounded-full blur-md opacity-85" data-depth="0.4" style="background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 0.45) 55%, transparent 80%);"></div>
+<!-- Layer 2: Outer Calibrated Bezel Ring with 8 Fine Tick Marks -->
+<div class="parallax-layer target-outer-bezel relative w-[228px] h-[228px] rounded-full p-[14px] flex items-center justify-center" data-depth="0.8">
+<!-- 8 Fine Calibration Tick Marks -->
+<div aria-hidden="true" class="pointer-events-none absolute inset-0">
+<span class="absolute top-1.5 left-1/2 -translate-x-1/2 w-[2px] h-2.5 bg-on-surface/75 rounded-full"></span>
+<span class="absolute bottom-1.5 left-1/2 -translate-x-1/2 w-[2px] h-2.5 bg-on-surface/75 rounded-full"></span>
+<span class="absolute left-1.5 top-1/2 -translate-y-1/2 w-2.5 h-[2px] bg-on-surface/75 rounded-full"></span>
+<span class="absolute right-1.5 top-1/2 -translate-y-1/2 w-2.5 h-[2px] bg-on-surface/75 rounded-full"></span>
+<span class="absolute top-[15%] right-[15%] w-2 h-[2px] rotate-45 bg-on-surface/60 rounded-full"></span>
+<span class="absolute bottom-[15%] left-[15%] w-2 h-[2px] rotate-45 bg-on-surface/60 rounded-full"></span>
+<span class="absolute top-[15%] left-[15%] w-2 h-[2px] -rotate-45 bg-on-surface/60 rounded-full"></span>
+<span class="absolute bottom-[15%] right-[15%] w-2 h-[2px] -rotate-45 bg-on-surface/60 rounded-full"></span>
+</div>
+<!-- Machined Navy Recessed Well -->
+<div class="target-navy-well w-full h-full rounded-full flex items-center justify-center relative">
+<!-- Layer 3: Dashed Mid Precision Ring in Speed Cyan -->
+<div class="parallax-layer w-[158px] h-[158px] rounded-full border-2 border-dashed border-secondary/80 flex items-center justify-center" data-depth="1.2" style="box-shadow: 0 0 14px rgba(34, 211, 238, 0.25);">
+<!-- Layer 4: Active Luminous Gold-to-Amber-to-Orange Energy Core Orb -->
+<button aria-label="Tap calibration core" class="parallax-layer energy-core-orb focus-gold relative w-[96px] h-[96px] rounded-full cursor-pointer flex items-center justify-center" data-depth="1.8" id="calibration-core" type="button">
+<!-- Crisp Specular Glass Highlight -->
+<span aria-hidden="true" class="pointer-events-none absolute top-2.5 left-4 w-9 h-4 rounded-full bg-white/65 blur-[1px] -rotate-12"></span>
+<span aria-hidden="true" class="pointer-events-none absolute bottom-2.5 right-4 w-4 h-2 rounded-full bg-white/25 blur-[1px] -rotate-12"></span>
+</button>
+</div>
+</div>
+</div>
+</div>
+<!-- 3D Floating Readout Pill Badge -->
+<div class="machined-plinth mt-space-lg px-space-md py-space-sm rounded-full flex items-center gap-space-sm">
+<span aria-hidden="true" class="w-2 h-2 rounded-full bg-secondary" style="box-shadow: 0 0 8px rgba(34, 211, 238, 0.9);"></span>
+<span class="font-label-sm text-label-sm text-on-surface tabular-nums" id="readout-text">
+          Last tap: 192 ms • Offset −41 ms
+        </span>
+</div>
+</main>
+<!-- 4. Bottom Section -->
+<footer class="relative z-10 flex flex-col gap-space-md w-full">
+<!-- Machined 3D Info Strip Plinth -->
+<div class="machined-plinth rounded-xl px-space-md py-space-sm flex items-center gap-space-sm">
+<div class="w-8 h-8 rounded-lg bg-surface-container-lowest/80 flex items-center justify-center shrink-0 border border-tertiary/15">
+<span class="material-symbols-outlined text-secondary text-[18px]">touch_app</span>
+</div>
+<p class="font-body-md text-body-md text-tertiary leading-snug">
+          Subtracts hardware touch &amp; display delay across all 46 games
+        </p>
+</div>
+<!-- Sleek Full-Width 3D Glass Cancel Calibration Pill Button -->
+<button class="glass-pill-btn machined-plinth-interactive focus-gold w-full py-3.5 rounded-full font-label-lg text-label-lg text-on-surface cursor-pointer text-center" type="button">
+        Cancel Calibration
+      </button>
+</footer>
+</div>
+<script>
+    (function () {
+      const coreBtn = document.getElementById('calibration-core');
+      const readoutText = document.getElementById('readout-text');
+      const subtitle = document.getElementById('calibration-subtitle');
+      const pipsContainer = document.getElementById('led-pips');
+      const stage = document.getElementById('target-stage');
+      const layers = document.querySelectorAll('.parallax-layer');
+
+      let tapCount = 4;
+      const totalTaps = 6;
+      const sampleLatencies = [192, 184, 179, 188, 175, 181];
+
+      coreBtn.addEventListener('click', () => {
+        tapCount = tapCount >= totalTaps ? 1 : tapCount + 1;
+        const ms = sampleLatencies[(tapCount - 1) % sampleLatencies.length];
+        const offset = -(Math.round(ms * 0.21));
+        readoutText.textContent = `Last tap: ${ms} ms \u2022 Offset \u2212${Math.abs(offset)} ms`;
+        subtitle.textContent = `Tap the core the instant it flashes gold (${tapCount} / ${totalTaps})`;
+        pipsContainer.setAttribute('aria-label', `${tapCount} of ${totalTaps} calibration taps completed`);
+
+        const pips = pipsContainer.children;
+        for (let i = 0; i < pips.length; i++) {
+          if (i < tapCount) {
+            pips[i].classList.remove('led-pip-socket');
+            pips[i].classList.add('led-pip-lit');
+          } else {
+            pips[i].classList.remove('led-pip-lit');
+            pips[i].classList.add('led-pip-socket');
+          }
+        }
+      });
+
+      const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (!prefersReducedMotion && stage) {
+        stage.addEventListener('pointermove', (e) => {
+          const rect = stage.getBoundingClientRect();
+          const nx = ((e.clientX - rect.left) / rect.width - 0.5) * 2;
+          const ny = ((e.clientY - rect.top) / rect.height - 0.5) * 2;
+          layers.forEach((layer) => {
+            const depth = parseFloat(layer.getAttribute('data-depth') || '1');
+            const tx = (nx * 4 * depth).toFixed(2);
+            const ty = (ny * 4 * depth).toFixed(2);
+            layer.style.transform = `translate3d(${tx}px, ${ty}px, 0)`;
+          });
+        });
+
+        stage.addEventListener('pointerleave', () => {
+          layers.forEach((layer) => {
+            layer.style.transform = 'translate3d(0, 0, 0)';
+          });
+        });
+      }
+    })();
+  </script>
+</body></html>

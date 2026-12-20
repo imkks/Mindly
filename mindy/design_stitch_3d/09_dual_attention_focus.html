@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Mindy — Dual Attention (Multiple Object Tracking)</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Plus+Jakarta+Sans:wght@600;700;800&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "on-primary-container": "#613b00",
+            "on-tertiary-fixed": "#1a1c1c",
+            "secondary-fixed": "#a2eeff",
+            "on-background": "#d7e3fc",
+            "secondary-container": "#00cbe6",
+            "on-surface-variant": "#d8c3ad",
+            "on-surface": "#d7e3fc",
+            "surface-bright": "#2e394d",
+            "surface-container": "#142032",
+            "on-primary": "#472a00",
+            "surface": "#071325",
+            "inverse-primary": "#855300",
+            "on-tertiary": "#2f3131",
+            "surface-container-lowest": "#030e20",
+            "surface-dim": "#071325",
+            "inverse-on-surface": "#253144",
+            "on-secondary-fixed": "#001f25",
+            "on-secondary": "#00363e",
+            "tertiary-fixed": "#e3e2e2",
+            "tertiary-fixed-dim": "#c6c6c6",
+            "surface-container-highest": "#2a3548",
+            "on-primary-fixed": "#2a1700",
+            "on-tertiary-fixed-variant": "#464747",
+            "surface-container-high": "#1f2a3d",
+            "on-tertiary-container": "#434444",
+            "on-error-container": "#ffdad6",
+            "background": "#071325",
+            "primary-fixed": "#ffddb8",
+            "error-container": "#93000a",
+            "primary-fixed-dim": "#ffb95f",
+            "surface-container-low": "#101c2e",
+            "on-secondary-fixed-variant": "#004e5a",
+            "secondary-fixed-dim": "#2fd9f4",
+            "outline": "#a08e7a",
+            "tertiary": "#cdcccc",
+            "primary": "#ffc174",
+            "tertiary-container": "#b1b1b1",
+            "surface-variant": "#2a3548",
+            "error": "#ffb4ab",
+            "surface-tint": "#ffb95f",
+            "on-secondary-container": "#00515d",
+            "secondary": "#5de6ff",
+            "outline-variant": "#534434",
+            "primary-container": "#f59e0b",
+            "on-error": "#690005",
+            "on-primary-fixed-variant": "#653e00",
+            "inverse-surface": "#d7e3fc"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "space-md": "1rem",
+            "space-sm": "0.5rem",
+            "space-xs": "0.25rem",
+            "space-xl": "2rem",
+            "gutter": "1rem",
+            "space-lg": "1.5rem",
+            "margin": "1.25rem"
+          },
+          "fontFamily": {
+            "body-lg": ["Inter"],
+            "label-lg": ["Inter"],
+            "headline-md": ["Plus Jakarta Sans"],
+            "headline-lg": ["Plus Jakarta Sans"],
+            "display-lg-mobile": ["Plus Jakarta Sans"],
+            "title-md": ["Inter"],
+            "display-lg": ["Plus Jakarta Sans"],
+            "body-md": ["Inter"],
+            "label-sm": ["Inter"],
+            "title-lg": ["Plus Jakarta Sans"],
+            "headline-sm": ["Plus Jakarta Sans"]
+          },
+          "fontSize": {
+            "body-lg": ["16px", { "lineHeight": "24px", "fontWeight": "400" }],
+            "label-lg": ["14px", { "lineHeight": "18px", "letterSpacing": "0.01em", "fontWeight": "600" }],
+            "headline-md": ["24px", { "lineHeight": "30px", "letterSpacing": "-0.01em", "fontWeight": "700" }],
+            "headline-lg": ["28px", { "lineHeight": "34px", "letterSpacing": "-0.01em", "fontWeight": "700" }],
+            "display-lg-mobile": ["32px", { "lineHeight": "38px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "title-md": ["16px", { "lineHeight": "22px", "fontWeight": "600" }],
+            "display-lg": ["40px", { "lineHeight": "48px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "label-sm": ["12px", { "lineHeight": "16px", "letterSpacing": "0.02em", "fontWeight": "500" }],
+            "title-lg": ["18px", { "lineHeight": "24px", "fontWeight": "600" }],
+            "headline-sm": ["20px", { "lineHeight": "26px", "fontWeight": "600" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    :root {
+      --abyssal-navy: #0A1628;
+      --plinth-top: #16355C;
+      --plinth-bottom: #001F3F;
+      --silver-bevel: rgba(192, 192, 192, 0.42);
+      --focus-violet: #A78BFA;
+      --gold-accent: #FFD700;
+      --amber-accent: #F59E0B;
+    }
+
+    body {
+      background-color: var(--abyssal-navy);
+      font-family: 'Inter', sans-serif;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Perspective-tilted spatial grid floor */
+    .spatial-grid-floor {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+      z-index: 0;
+    }
+
+    .spatial-grid-plane {
+      position: absolute;
+      left: -30%;
+      right: -30%;
+      bottom: -15%;
+      height: 75vh;
+      background-image:
+        linear-gradient(to right, rgba(192, 192, 192, 0.08) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(167, 139, 250, 0.1) 1px, transparent 1px);
+      background-size: 38px 38px;
+      transform: perspective(650px) rotateX(62deg);
+      transform-origin: bottom center;
+      mask-image: linear-gradient(to top, rgba(0,0,0,0.85) 10%, rgba(0,0,0,0) 85%);
+      -webkit-mask-image: linear-gradient(to top, rgba(0,0,0,0.85) 10%, rgba(0,0,0,0) 85%);
+    }
+
+    /* Machined Spatial Plinths */
+    .machined-plinth {
+      background: linear-gradient(180deg, var(--plinth-top) 0%, var(--plinth-bottom) 100%);
+      border-top: 1px solid var(--silver-bevel);
+      box-shadow:
+        0 2px 6px rgba(0, 0, 0, 0.8),
+        0 12px 28px rgba(0, 0, 0, 0.65),
+        inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    }
+
+    .machined-btn {
+      background: linear-gradient(180deg, #1E4473 0%, #061A36 100%);
+      border-top: 1px solid rgba(192, 192, 192, 0.5);
+      box-shadow:
+        0 3px 8px rgba(0, 0, 0, 0.85),
+        0 8px 18px rgba(0, 0, 0, 0.55),
+        inset 0 1px 1px rgba(255, 255, 255, 0.18);
+      transition: transform 140ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 140ms ease;
+    }
+
+    .machined-btn:active {
+      transform: translateY(2px) scale(0.95);
+      box-shadow:
+        0 1px 3px rgba(0, 0, 0, 0.9),
+        0 3px 8px rgba(0, 0, 0, 0.6),
+        inset 0 2px 4px rgba(0, 0, 0, 0.5);
+    }
+
+    .machined-btn:focus-visible,
+    button:focus-visible {
+      outline: 2px solid #FFD700;
+      outline-offset: 2px;
+    }
+
+    /* Glowing Focus Violet Pill Badge */
+    .violet-pill-badge {
+      background: linear-gradient(180deg, #C4B5FD 0%, #A78BFA 55%, #8B5CF6 100%);
+      border-top: 1px solid rgba(255, 255, 255, 0.65);
+      box-shadow:
+        0 0 14px rgba(167, 139, 250, 0.45),
+        0 3px 8px rgba(0, 0, 0, 0.75);
+      color: #0A1628;
+    }
+
+    /* Progress Bar */
+    .progress-track {
+      background: rgba(3, 14, 32, 0.85);
+      box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.9);
+    }
+
+    .progress-fill {
+      background: linear-gradient(90deg, #A78BFA 0%, #D8C7FF 55%, #E2E8F0 100%);
+      box-shadow: 0 0 10px rgba(167, 139, 250, 0.7);
+    }
+
+    /* 3D Orbital Arena Plinth */
+    .arena-plinth {
+      background:
+        radial-gradient(circle at 50% 48%, rgba(167, 139, 250, 0.14) 0%, rgba(22, 53, 92, 0.55) 45%, rgba(0, 31, 63, 0.95) 100%),
+        linear-gradient(180deg, #16355C 0%, #001F3F 100%);
+      border-top: 1.5px solid rgba(192, 192, 192, 0.55);
+      border-left: 1px solid rgba(192, 192, 192, 0.16);
+      border-right: 1px solid rgba(192, 192, 192, 0.16);
+      border-bottom: 1px solid rgba(0, 0, 0, 0.85);
+      box-shadow:
+        0 18px 40px rgba(0, 0, 0, 0.8),
+        0 4px 12px rgba(0, 0, 0, 0.85),
+        inset 0 2px 12px rgba(255, 255, 255, 0.08),
+        inset 0 -12px 28px rgba(0, 0, 0, 0.55);
+    }
+
+    .arena-contact-shadow {
+      background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0.4) 48%, transparent 75%);
+      filter: blur(6px);
+    }
+
+    /* Hyperreal 3D Spheres */
+    .sphere-target {
+      background: radial-gradient(circle at 32% 28%, #FFFBEB 0%, #FFD700 24%, #A78BFA 62%, #4C1D95 100%);
+      box-shadow:
+        0 0 16px rgba(167, 139, 250, 0.65),
+        0 0 8px rgba(255, 215, 0, 0.55),
+        inset -3px -4px 8px rgba(10, 22, 40, 0.65),
+        inset 2px 2px 5px rgba(255, 255, 255, 0.85);
+    }
+
+    .sphere-distractor {
+      background: radial-gradient(circle at 32% 28%, #F8FAFC 0%, #C0C0C0 28%, #64748B 68%, #1E293B 100%);
+      box-shadow:
+        0 4px 10px rgba(0, 0, 0, 0.7),
+        inset -3px -4px 8px rgba(10, 22, 40, 0.75),
+        inset 2px 2px 5px rgba(255, 255, 255, 0.7);
+    }
+
+    .sphere-shadow {
+      background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.72) 0%, transparent 72%);
+    }
+
+    /* Center Frosted-Glass 3D Occlusion Pillar / Reticle */
+    .occlusion-pillar {
+      background: linear-gradient(145deg, rgba(255, 255, 255, 0.16) 0%, rgba(167, 139, 250, 0.08) 50%, rgba(10, 22, 40, 0.45) 100%);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border-top: 1px solid rgba(255, 255, 255, 0.45);
+      border-left: 1px solid rgba(255, 255, 255, 0.2);
+      border-right: 1px solid rgba(192, 192, 192, 0.12);
+      border-bottom: 1px solid rgba(0, 0, 0, 0.6);
+      box-shadow:
+        0 10px 22px rgba(0, 0, 0, 0.65),
+        inset 0 1px 6px rgba(255, 255, 255, 0.22);
+    }
+
+    /* Subtle Parallax & Pulse Animations */
+    .parallax-layer {
+      transition: transform 180ms ease-out;
+      will-change: transform;
+    }
+
+    @keyframes pulseGold {
+      0%, 100% {
+        box-shadow: 0 0 6px #FFD700, 0 0 12px rgba(255, 215, 0, 0.6);
+        transform: scale(1);
+      }
+      50% {
+        box-shadow: 0 0 10px #FFD700, 0 0 18px rgba(255, 215, 0, 0.9);
+        transform: scale(1.12);
+      }
+    }
+
+    .gold-anchor-dot {
+      background-color: #FFD700;
+      animation: pulseGold 2.4s ease-in-out infinite;
+    }
+
+    @keyframes floatSlow {
+      0%, 100% { transform: translate3d(0, 0, 0); }
+      50% { transform: translate3d(0, -3px, 0); }
+    }
+
+    .orb-float {
+      animation: floatSlow 3.6s ease-in-out infinite;
+    }
+
+    /* Reduced Motion Accessibility Fallback */
+    @media (prefers-reduced-motion: reduce) {
+      .parallax-layer,
+      .gold-anchor-dot,
+      .orb-float,
+      .machined-btn {
+        animation: none !important;
+        transition: none !important;
+        transform: none !important;
+      }
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-surface text-on-surface min-h-screen flex justify-center items-start selection:bg-primary-container selection:text-on-primary-fixed">
+<!-- Perspective-Tilted Spatial Grid Floor -->
+<div aria-hidden="true" class="spatial-grid-floor">
+<div class="spatial-grid-plane"></div>
+</div>
+<!-- 390px Mobile Gameplay Viewport -->
+<main class="relative z-10 w-full max-w-[390px] min-h-screen flex flex-col justify-between px-margin py-space-md gap-space-md">
+<!-- 1. Top 3D Machined HUD -->
+<header class="w-full flex flex-col gap-space-sm">
+<div class="flex items-center justify-between gap-space-sm">
+<!-- Circular Machined Back Button -->
+<button aria-label="Back" class="machined-btn w-10 h-10 rounded-full flex items-center justify-center text-on-surface shrink-0" type="button">
+<span class="material-symbols-outlined text-[20px]">arrow_back</span>
+</button>
+<!-- Title & Violet Sub-label -->
+<div class="flex flex-col items-center text-center min-w-0">
+<h1 class="font-title-lg text-title-lg text-on-surface tracking-tight leading-tight">
+            Dual Attention
+          </h1>
+<p class="font-label-sm text-label-sm tabular-nums" style="color: #A78BFA;">
+            Wave 6 / 10 • 14s
+          </p>
+</div>
+<!-- Right Controls: T5 Badge + Pause Button -->
+<div class="flex items-center gap-space-sm shrink-0">
+<span class="violet-pill-badge px-2.5 py-1 rounded-full font-label-sm text-label-sm font-bold tracking-wide">
+            T5
+          </span>
+<button aria-label="Pause" aria-pressed="false" class="machined-btn w-10 h-10 rounded-full flex items-center justify-center text-on-surface" id="pauseBtn" type="button">
+<span class="material-symbols-outlined text-[20px]" id="pauseIcon">pause</span>
+</button>
+</div>
+</div>
+<!-- Razor-thin Glowing Violet-to-Silver Progress Bar (60%) -->
+<div aria-label="Wave progress" aria-valuemax="100" aria-valuemin="0" aria-valuenow="60" class="w-full h-1.5 rounded-full progress-track overflow-hidden" role="progressbar">
+<div class="h-full w-[60%] rounded-full progress-fill"></div>
+</div>
+</header>
+<!-- 2. 3-Column Machined Telemetry Plinth Strip -->
+<section aria-label="Session Telemetry" class="machined-plinth rounded-xl py-space-sm px-space-md grid grid-cols-3 items-center divide-x divide-white/10">
+<div class="flex flex-col items-center justify-center pr-space-xs">
+<span class="font-headline-sm text-headline-sm tabular-nums" style="color: #FFD700;">3</span>
+<span class="font-label-sm text-label-sm tracking-wider text-on-surface-variant">TARGETS</span>
+</div>
+<div class="flex flex-col items-center justify-center px-space-xs">
+<span class="font-headline-sm text-headline-sm tabular-nums" style="color: #C0C0C0;">8</span>
+<span class="font-label-sm text-label-sm tracking-wider text-on-surface-variant">ORBS</span>
+</div>
+<div class="flex flex-col items-center justify-center pl-space-xs">
+<span class="font-headline-sm text-headline-sm tabular-nums" style="color: #F8FAFC;">96%</span>
+<span class="font-label-sm text-label-sm tracking-wider text-on-surface-variant">TRACKING</span>
+</div>
+</section>
+<!-- 3. Centerpiece: Large Square Machined Navy 3D Orbital Arena Plinth -->
+<section aria-label="Multiple Object Tracking Arena" class="relative w-full my-auto py-space-xs">
+<!-- Deep Elliptical Contact Shadow -->
+<div aria-hidden="true" class="arena-contact-shadow absolute -bottom-3 left-6 right-6 h-8 rounded-full pointer-events-none"></div>
+<!-- 3D Orbital Arena Plinth -->
+<div class="arena-plinth relative w-full aspect-square rounded-3xl overflow-hidden p-4" id="arenaPlinth">
+<!-- Parallax Layer 1: Subtle Orbital Rings & Dashed Trajectory Arcs -->
+<svg aria-hidden="true" class="parallax-layer absolute inset-0 w-full h-full pointer-events-none" data-depth="0.4" fill="none" viewbox="0 0 340 340">
+<!-- Subtle concentric arena rings -->
+<circle cx="170" cy="170" r="126" stroke="rgba(192,192,192,0.08)" stroke-width="1"></circle>
+<circle cx="170" cy="170" r="78" stroke="rgba(167,139,250,0.1)" stroke-dasharray="3 6" stroke-width="1"></circle>
+<!-- Dashed curved trajectory arcs for the 3 active target spheres -->
+<!-- Arc 1 (Top-Left Target) -->
+<path d="M 78 96 Q 112 52 162 66" stroke="rgba(255, 215, 0, 0.55)" stroke-dasharray="4 4" stroke-linecap="round" stroke-width="1.5"></path>
+<!-- Arc 2 (Right Target) -->
+<path d="M 268 158 Q 280 212 240 248" stroke="rgba(167, 139, 250, 0.65)" stroke-dasharray="4 4" stroke-linecap="round" stroke-width="1.5"></path>
+<!-- Arc 3 (Bottom-Left Target) -->
+<path d="M 96 254 Q 62 214 74 166" stroke="rgba(255, 215, 0, 0.55)" stroke-dasharray="4 4" stroke-linecap="round" stroke-width="1.5"></path>
+</svg>
+<!-- Parallax Layer 2: 5 Brushed Metallic Silver-Slate Distractor Spheres -->
+<div class="parallax-layer absolute inset-0 pointer-events-none" data-depth="0.8">
+<!-- Distractor 1 (Top Center-Right) -->
+<div class="absolute top-[14%] left-[58%] flex flex-col items-center orb-float" style="animation-delay: -0.4s;">
+<div class="w-8 h-8 rounded-full sphere-distractor"></div>
+<div class="w-7 h-2 rounded-full sphere-shadow mt-1.5"></div>
+</div>
+<!-- Distractor 2 (Upper Right) -->
+<div class="absolute top-[25%] right-[12%] flex flex-col items-center orb-float" style="animation-delay: -1.1s;">
+<div class="w-7 h-7 rounded-full sphere-distractor"></div>
+<div class="w-6 h-1.5 rounded-full sphere-shadow mt-1.5"></div>
+</div>
+<!-- Distractor 3 (Mid-Left) -->
+<div class="absolute top-[46%] left-[11%] flex flex-col items-center orb-float" style="animation-delay: -2.0s;">
+<div class="w-8 h-8 rounded-full sphere-distractor"></div>
+<div class="w-7 h-2 rounded-full sphere-shadow mt-1.5"></div>
+</div>
+<!-- Distractor 4 (Lower Center) -->
+<div class="absolute bottom-[13%] left-[47%] flex flex-col items-center orb-float" style="animation-delay: -1.6s;">
+<div class="w-7 h-7 rounded-full sphere-distractor"></div>
+<div class="w-6 h-1.5 rounded-full sphere-shadow mt-1.5"></div>
+</div>
+<!-- Distractor 5 (Bottom Right) -->
+<div class="absolute bottom-[18%] right-[18%] flex flex-col items-center orb-float" style="animation-delay: -2.7s;">
+<div class="w-8 h-8 rounded-full sphere-distractor"></div>
+<div class="w-7 h-2 rounded-full sphere-shadow mt-1.5"></div>
+</div>
+</div>
+<!-- Parallax Layer 3: 3 Active Target Spheres (Focus Violet / Gold Rimmed) -->
+<div class="parallax-layer absolute inset-0 pointer-events-none" data-depth="1.2">
+<!-- Target 1 (Top-Left) -->
+<div class="absolute top-[22%] left-[20%] flex flex-col items-center orb-float" style="animation-delay: -0.2s;">
+<div class="w-9 h-9 rounded-full sphere-target ring-2 ring-[#FFD700]/70"></div>
+<div class="w-8 h-2 rounded-full sphere-shadow mt-1.5"></div>
+</div>
+<!-- Target 2 (Mid-Right) -->
+<div class="absolute top-[42%] right-[16%] flex flex-col items-center orb-float" style="animation-delay: -1.4s;">
+<div class="w-9 h-9 rounded-full sphere-target ring-2 ring-[#A78BFA]/80"></div>
+<div class="w-8 h-2 rounded-full sphere-shadow mt-1.5"></div>
+</div>
+<!-- Target 3 (Bottom-Left) -->
+<div class="absolute bottom-[20%] left-[24%] flex flex-col items-center orb-float" style="animation-delay: -2.3s;">
+<div class="w-9 h-9 rounded-full sphere-target ring-2 ring-[#FFD700]/70"></div>
+<div class="w-8 h-2 rounded-full sphere-shadow mt-1.5"></div>
+</div>
+</div>
+<!-- Parallax Layer 4: Center Frosted-Glass 3D Occlusion Pillar / Reticle -->
+<div class="parallax-layer absolute inset-0 flex items-center justify-center pointer-events-none" data-depth="1.6">
+<div class="relative flex flex-col items-center">
+<div class="occlusion-pillar w-16 h-16 rounded-2xl flex items-center justify-center relative">
+<!-- Subtle Crosshair Ticks -->
+<span class="absolute top-1.5 left-1/2 -translate-x-1/2 w-0.5 h-2 bg-white/50 rounded-full"></span>
+<span class="absolute bottom-1.5 left-1/2 -translate-x-1/2 w-0.5 h-2 bg-white/50 rounded-full"></span>
+<span class="absolute left-1.5 top-1/2 -translate-y-1/2 w-2 h-0.5 bg-white/50 rounded-full"></span>
+<span class="absolute right-1.5 top-1/2 -translate-y-1/2 w-2 h-0.5 bg-white/50 rounded-full"></span>
+<!-- Center Anchor Dot -->
+<div class="w-2 h-2 rounded-full bg-white/90 shadow-[0_0_8px_rgba(255,255,255,0.85)]"></div>
+</div>
+<!-- Soft Floor Shadow -->
+<div class="w-14 h-3 rounded-full sphere-shadow mt-2"></div>
+</div>
+</div>
+</div>
+</section>
+<!-- 4. Bottom Calm Machined Status Plinth Card -->
+<footer class="machined-plinth rounded-xl px-space-md py-space-sm flex items-center justify-center gap-space-sm">
+<span aria-hidden="true" class="gold-anchor-dot w-2.5 h-2.5 rounded-full shrink-0"></span>
+<p class="font-body-md text-body-md text-on-surface text-center">
+        Keep gaze anchored at center • Track all 3 target orbs
+      </p>
+</footer>
+</main>
+<script>
+    (function () {
+      const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const arena = document.getElementById('arenaPlinth');
+      const layers = document.querySelectorAll('.parallax-layer');
+
+      if (!prefersReducedMotion && arena && layers.length) {
+        arena.addEventListener('pointermove', (e) => {
+          const rect = arena.getBoundingClientRect();
+          const nx = (e.clientX - rect.left) / rect.width - 0.5;
+          const ny = (e.clientY - rect.top) / rect.height - 0.5;
+
+          layers.forEach((layer) => {
+            const depth = parseFloat(layer.getAttribute('data-depth') || '1');
+            const tx = (nx * 10 * depth).toFixed(2);
+            const ty = (ny * 10 * depth).toFixed(2);
+            layer.style.transform = `translate3d(${tx}px, ${ty}px, 0)`;
+          });
+        });
+
+        arena.addEventListener('pointerleave', () => {
+          layers.forEach((layer) => {
+            layer.style.transform = 'translate3d(0, 0, 0)';
+          });
+        });
+      }
+
+      // Pause button micro-interaction
+      const pauseBtn = document.getElementById('pauseBtn');
+      const pauseIcon = document.getElementById('pauseIcon');
+      if (pauseBtn && pauseIcon) {
+        pauseBtn.addEventListener('click', () => {
+          const isPaused = pauseBtn.getAttribute('aria-pressed') === 'true';
+          pauseBtn.setAttribute('aria-pressed', String(!isPaused));
+          pauseIcon.textContent = isPaused ? 'pause' : 'play_arrow';
+        });
+      }
+    })();
+  </script>
+</body></html>

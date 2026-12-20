@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Mindy — Context Switch (Flexibility Gameplay)</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Plus+Jakarta+Sans:wght@600;700;800&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "surface-container-highest": "#2a3548",
+            "surface-bright": "#2e394d",
+            "primary-fixed-dim": "#ffb95f",
+            "error-container": "#93000a",
+            "surface-variant": "#2a3548",
+            "inverse-primary": "#855300",
+            "on-secondary": "#00363e",
+            "surface-dim": "#071325",
+            "on-background": "#d7e3fc",
+            "primary-container": "#f59e0b",
+            "inverse-on-surface": "#253144",
+            "tertiary-fixed": "#e3e2e2",
+            "on-primary": "#472a00",
+            "secondary": "#5de6ff",
+            "on-surface": "#d7e3fc",
+            "on-primary-fixed": "#2a1700",
+            "on-secondary-fixed": "#001f25",
+            "outline-variant": "#534434",
+            "tertiary-container": "#b1b1b1",
+            "on-primary-fixed-variant": "#653e00",
+            "outline": "#a08e7a",
+            "surface-container-low": "#101c2e",
+            "on-tertiary-container": "#434444",
+            "background": "#071325",
+            "on-tertiary-fixed": "#1a1c1c",
+            "inverse-surface": "#d7e3fc",
+            "on-secondary-fixed-variant": "#004e5a",
+            "surface": "#071325",
+            "secondary-container": "#00cbe6",
+            "surface-tint": "#ffb95f",
+            "on-secondary-container": "#00515d",
+            "surface-container": "#142032",
+            "error": "#ffb4ab",
+            "secondary-fixed-dim": "#2fd9f4",
+            "on-tertiary": "#2f3131",
+            "secondary-fixed": "#a2eeff",
+            "on-primary-container": "#613b00",
+            "on-error": "#690005",
+            "primary-fixed": "#ffddb8",
+            "tertiary": "#cdcccc",
+            "on-surface-variant": "#d8c3ad",
+            "surface-container-lowest": "#030e20",
+            "on-error-container": "#ffdad6",
+            "on-tertiary-fixed-variant": "#464747",
+            "surface-container-high": "#1f2a3d",
+            "primary": "#ffc174",
+            "tertiary-fixed-dim": "#c6c6c6"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "space-md": "1rem",
+            "space-xs": "0.25rem",
+            "space-lg": "1.5rem",
+            "space-sm": "0.5rem",
+            "space-xl": "2rem",
+            "margin": "1.25rem",
+            "gutter": "1rem"
+          },
+          "fontFamily": {
+            "title-md": ["Inter"],
+            "title-lg": ["Plus Jakarta Sans"],
+            "headline-md": ["Plus Jakarta Sans"],
+            "headline-lg": ["Plus Jakarta Sans"],
+            "display-lg-mobile": ["Plus Jakarta Sans"],
+            "headline-sm": ["Plus Jakarta Sans"],
+            "body-lg": ["Inter"],
+            "label-sm": ["Inter"],
+            "label-lg": ["Inter"],
+            "display-lg": ["Plus Jakarta Sans"],
+            "body-md": ["Inter"]
+          },
+          "fontSize": {
+            "title-md": ["16px", { "lineHeight": "22px", "fontWeight": "600" }],
+            "title-lg": ["18px", { "lineHeight": "24px", "fontWeight": "600" }],
+            "headline-md": ["24px", { "lineHeight": "30px", "letterSpacing": "-0.01em", "fontWeight": "700" }],
+            "headline-lg": ["28px", { "lineHeight": "34px", "letterSpacing": "-0.01em", "fontWeight": "700" }],
+            "display-lg-mobile": ["32px", { "lineHeight": "38px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "headline-sm": ["20px", { "lineHeight": "26px", "fontWeight": "600" }],
+            "body-lg": ["16px", { "lineHeight": "24px", "fontWeight": "400" }],
+            "label-sm": ["12px", { "lineHeight": "16px", "letterSpacing": "0.02em", "fontWeight": "500" }],
+            "label-lg": ["14px", { "lineHeight": "18px", "letterSpacing": "0.01em", "fontWeight": "600" }],
+            "display-lg": ["40px", { "lineHeight": "48px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    :root {
+      --abyssal-navy: #0A1628;
+      --plinth-top: #16355C;
+      --plinth-bottom: #001F3F;
+      --silver-bevel: rgba(192, 192, 192, 0.42);
+      --flex-magenta: #E879F9;
+      --speed-cyan: #22D3EE;
+      --amber-gold: #FFD700;
+      --amber-base: #F59E0B;
+      --logic-emerald: #10B981;
+    }
+
+    body {
+      background-color: var(--abyssal-navy);
+      color: #F8FAFC;
+      font-family: 'Inter', sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* 3D Machined Spatial Plinths */
+    .machined-plinth {
+      background: linear-gradient(180deg, var(--plinth-top) 0%, var(--plinth-bottom) 100%);
+      border-top: 1px solid var(--silver-bevel);
+      box-shadow:
+        0 2px 6px rgba(0, 0, 0, 0.8),
+        0 12px 28px rgba(0, 0, 0, 0.65),
+        inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    }
+
+    /* Circular Machined Control */
+    .machined-circle-btn {
+      background: linear-gradient(180deg, #1B3D68 0%, #001F3F 100%);
+      border-top: 1px solid rgba(192, 192, 192, 0.48);
+      box-shadow:
+        0 2px 5px rgba(0, 0, 0, 0.85),
+        0 8px 18px rgba(0, 0, 0, 0.6),
+        inset 0 1px 1px rgba(255, 255, 255, 0.16);
+      transition: transform 140ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 140ms ease;
+    }
+
+    .machined-circle-btn:active {
+      transform: translateY(2px) scale(0.96);
+      box-shadow:
+        0 1px 2px rgba(0, 0, 0, 0.9),
+        0 3px 8px rgba(0, 0, 0, 0.7),
+        inset 0 1px 3px rgba(0, 0, 0, 0.5);
+    }
+
+    /* Perspective Spatial Grid Floor */
+    .spatial-grid-floor {
+      position: absolute;
+      inset: 0;
+      bottom: -18%;
+      top: 38%;
+      background-image:
+        linear-gradient(to right, rgba(34, 211, 238, 0.11) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(232, 121, 249, 0.11) 1px, transparent 1px);
+      background-size: 36px 36px;
+      transform: perspective(650px) rotateX(62deg);
+      transform-origin: center bottom;
+      mask-image: radial-gradient(ellipse 85% 75% at 50% 65%, black 25%, transparent 80%);
+      -webkit-mask-image: radial-gradient(ellipse 85% 75% at 50% 65%, black 25%, transparent 80%);
+      pointer-events: none;
+    }
+
+    /* Overhead Radial Spotlight */
+    .overhead-spotlight {
+      background: radial-gradient(circle at 50% 18%, rgba(34, 211, 238, 0.16) 0%, rgba(232, 121, 249, 0.08) 34%, transparent 68%);
+      pointer-events: none;
+    }
+
+    /* Rule Indicator Plinth */
+    .rule-plinth {
+      background: linear-gradient(180deg, rgba(34, 18, 56, 0.92) 0%, rgba(10, 22, 40, 0.96) 100%);
+      border: 1px solid rgba(232, 121, 249, 0.45);
+      border-top: 1.5px solid rgba(232, 121, 249, 0.9);
+      box-shadow:
+        0 0 22px rgba(232, 121, 249, 0.22),
+        0 4px 12px rgba(0, 0, 0, 0.78),
+        inset 0 1px 0 rgba(255, 255, 255, 0.2);
+    }
+
+    /* Floating 3D Stimulus Monolith */
+    .stimulus-monolith {
+      background: linear-gradient(165deg, rgba(22, 53, 92, 0.88) 0%, rgba(6, 17, 36, 0.94) 55%, rgba(0, 31, 63, 0.96) 100%);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(192, 192, 192, 0.22);
+      border-top: 1.5px solid rgba(192, 192, 192, 0.55);
+      box-shadow:
+        0 18px 40px rgba(0, 0, 0, 0.85),
+        0 0 36px rgba(34, 211, 238, 0.14),
+        inset 0 1px 1px rgba(255, 255, 255, 0.22);
+      transition: transform 180ms ease-out;
+    }
+
+    /* Elliptical Contact Shadow */
+    .contact-shadow {
+      background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 0.55) 45%, transparent 75%);
+      filter: blur(4px);
+    }
+
+    /* 3D Beveled Response Pads */
+    .response-pad {
+      background: linear-gradient(180deg, #173861 0%, #091B36 100%);
+      border-top: 1px solid rgba(192, 192, 192, 0.45);
+      border-left: 1px solid rgba(192, 192, 192, 0.12);
+      border-right: 1px solid rgba(192, 192, 192, 0.12);
+      border-bottom: 2px solid rgba(0, 0, 0, 0.75);
+      box-shadow:
+        0 3px 6px rgba(0, 0, 0, 0.85),
+        0 10px 22px rgba(0, 0, 0, 0.65),
+        inset 0 1px 0 rgba(255, 255, 255, 0.16);
+      transition: transform 110ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 110ms ease, filter 110ms ease;
+    }
+
+    .response-pad:active {
+      transform: translateY(3px);
+      background: linear-gradient(180deg, #102949 0%, #061326 100%);
+      box-shadow:
+        0 1px 2px rgba(0, 0, 0, 0.9),
+        0 3px 8px rgba(0, 0, 0, 0.7),
+        inset 0 2px 6px rgba(0, 0, 0, 0.55);
+    }
+
+    /* WCAG AA Visible Focus Ring (#FFD700) */
+    .focus-gold:focus-visible {
+      outline: 2.5px solid #FFD700;
+      outline-offset: 2px;
+    }
+
+    /* Subtle Pulse for Shifted Badge */
+    @keyframes shiftPulse {
+      0%, 100% { box-shadow: 0 0 10px rgba(255, 215, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.6); }
+      50% { box-shadow: 0 0 18px rgba(255, 215, 0, 0.8), inset 0 1px 0 rgba(255, 255, 255, 0.8); }
+    }
+
+    .shifted-badge {
+      background: linear-gradient(180deg, #FFD700 0%, #F59E0B 100%);
+      color: #0A1628;
+      animation: shiftPulse 2.4s ease-in-out infinite;
+    }
+
+    /* Reduced Motion Accessibility Fallback */
+    @media (prefers-reduced-motion: reduce) {
+      .spatial-grid-floor {
+        transform: none;
+        opacity: 0.35;
+      }
+      .parallax-layer {
+        transform: none !important;
+        transition: none !important;
+      }
+      .shifted-badge {
+        animation: none;
+      }
+      .machined-circle-btn,
+      .response-pad,
+      .stimulus-monolith {
+        transition: none;
+      }
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-background text-on-surface min-h-screen flex justify-center selection:bg-secondary/30">
+<!-- Mobile 390px Gameplay Viewport -->
+<main class="w-full max-w-[390px] min-h-screen relative overflow-hidden flex flex-col justify-between bg-[#0A1628] shadow-2xl">
+<!-- Background Depth Layers (4-layer parallax architecture) -->
+<div aria-hidden="true" class="parallax-layer absolute inset-0 overhead-spotlight" data-depth="0.02"></div>
+<div aria-hidden="true" class="parallax-layer spatial-grid-floor" data-depth="0.04"></div>
+<!-- 1. Top 3D Machined HUD -->
+<header class="relative z-20 pt-3 px-margin">
+<div class="flex items-center justify-between gap-2">
+<!-- Back Button -->
+<button aria-label="Back" class="machined-circle-btn focus-gold w-10 h-10 rounded-full flex items-center justify-center text-[#F8FAFC] shrink-0" type="button">
+<span class="material-symbols-outlined text-[20px]">arrow_back</span>
+</button>
+<!-- Title & Trial Sub-label -->
+<div class="flex flex-col items-center text-center min-w-0">
+<h1 class="font-title-lg text-title-lg text-[#F8FAFC] tracking-tight leading-tight">Context Switch</h1>
+<span class="font-label-sm text-label-sm tabular-nums text-[#E879F9] font-semibold">Trial 15 / 28</span>
+</div>
+<!-- Right Cluster: T3 Pill + Pause Button -->
+<div class="flex items-center gap-2 shrink-0">
+<span class="px-2.5 py-1 rounded-full font-label-sm text-label-sm font-bold text-[#0A1628] bg-[#E879F9] shadow-[0_0_14px_rgba(232,121,249,0.55),inset_0_1px_0_rgba(255,255,255,0.65)]">
+            T3
+          </span>
+<button aria-label="Pause" class="machined-circle-btn focus-gold w-10 h-10 rounded-full flex items-center justify-center text-[#F8FAFC]" type="button">
+<span class="material-symbols-outlined text-[20px]">pause</span>
+</button>
+</div>
+</div>
+<!-- Razor-thin Glowing Magenta-to-Cyan Progress Bar (54%) -->
+<div aria-label="Session progress" aria-valuemax="100" aria-valuemin="0" aria-valuenow="54" class="mt-3 w-full h-[4px] rounded-full bg-[#040B16] overflow-hidden shadow-[inset_0_1px_2px_rgba(0,0,0,0.9)]" role="progressbar">
+<div class="h-full w-[54%] rounded-full bg-gradient-to-r from-[#E879F9] via-[#A855F7] to-[#22D3EE] shadow-[0_0_10px_rgba(34,211,238,0.8)]"></div>
+</div>
+</header>
+<!-- 2. 3-Column Machined Telemetry Plinth Strip -->
+<section aria-label="Live Telemetry" class="relative z-20 px-margin mt-3">
+<div class="machined-plinth rounded-xl py-2.5 px-2 grid grid-cols-3 items-center text-center">
+<!-- Switch Cost -->
+<div class="flex flex-col items-center justify-center px-1">
+<span class="font-title-md text-title-md tabular-nums font-bold text-[#E879F9] leading-tight">118 ms</span>
+<span class="font-label-sm text-[10px] tracking-[0.06em] text-[#C0C0C0] font-semibold mt-0.5">SWITCH COST</span>
+</div>
+<!-- Accuracy (with vertical hairline dividers) -->
+<div class="flex flex-col items-center justify-center px-1 border-x border-[#C0C0C0]/15">
+<span class="font-title-md text-title-md tabular-nums font-bold text-[#F8FAFC] leading-tight">89%</span>
+<span class="font-label-sm text-[10px] tracking-[0.06em] text-[#C0C0C0] font-semibold mt-0.5">ACCURACY</span>
+</div>
+<!-- Rule Shifts -->
+<div class="flex flex-col items-center justify-center px-1">
+<span class="font-title-md text-title-md tabular-nums font-bold text-[#FFD700] leading-tight">4</span>
+<span class="font-label-sm text-[10px] tracking-[0.06em] text-[#C0C0C0] font-semibold mt-0.5">RULE SHIFTS</span>
+</div>
+</div>
+</section>
+<!-- 3. Overhead Glowing 3D Rule-Indicator Plinth -->
+<section aria-label="Active Rule" class="relative z-20 px-margin mt-3">
+<div class="rule-plinth rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2">
+<div class="flex items-center gap-2 min-w-0">
+<span class="w-2 h-2 rounded-full bg-[#E879F9] shadow-[0_0_8px_#E879F9] shrink-0"></span>
+<span class="font-label-lg text-[13px] tracking-[0.04em] font-bold text-[#F8FAFC] truncate">ACTIVE RULE • MATCH COLOR</span>
+</div>
+<span class="shifted-badge px-2.5 py-0.5 rounded-full font-label-sm text-[11px] font-extrabold tracking-[0.04em] shrink-0">
+          SHIFTED!
+        </span>
+</div>
+</section>
+<!-- 4. Centerpiece: Lit 3D Floating Stimulus Monolith -->
+<section aria-label="Stimulus" class="relative z-10 flex-1 flex flex-col items-center justify-center px-margin py-4">
+<div class="relative flex items-center justify-center w-64 h-64">
+<!-- Concentric Parallax Rings (Layer 2 & 3) -->
+<div aria-hidden="true" class="parallax-layer absolute w-60 h-60 rounded-full border border-[#22D3EE]/15 pointer-events-none" data-depth="0.06"></div>
+<div aria-hidden="true" class="parallax-layer absolute w-48 h-48 rounded-full border border-[#E879F9]/20 border-dashed pointer-events-none" data-depth="0.09"></div>
+<!-- Elliptical Contact Shadow -->
+<div aria-hidden="true" class="contact-shadow absolute -bottom-3 w-44 h-7 rounded-full pointer-events-none"></div>
+<!-- Floating 3D Glass-and-Navy Monolith Card (Layer 4) -->
+<div class="parallax-layer stimulus-monolith relative w-44 h-44 rounded-2xl flex items-center justify-center" data-depth="0.14" id="stimulus-card">
+<!-- Luminous Speed Cyan Hexagon with Bold White "V" Glyph -->
+<div class="relative flex items-center justify-center w-28 h-28">
+<svg aria-label="Cyan Hexagon with V" class="w-full h-full drop-shadow-[0_0_16px_rgba(34,211,238,0.65)]" viewbox="0 0 100 100">
+<defs>
+<lineargradient id="cyanHexGrad" x1="0%" x2="0%" y1="0%" y2="100%">
+<stop offset="0%" stop-color="#67E8F9"></stop>
+<stop offset="100%" stop-color="#0891B2"></stop>
+</lineargradient>
+</defs>
+<polygon fill="url(#cyanHexGrad)" points="50,4 93,27 93,73 50,96 7,73 7,27" stroke="#A5F3FC" stroke-linejoin="round" stroke-width="2.5"></polygon>
+</svg>
+<span class="absolute font-display-lg text-[42px] font-extrabold text-[#F8FAFC] drop-shadow-[0_2px_4px_rgba(0,0,0,0.6)] select-none">
+              V
+            </span>
+</div>
+</div>
+</div>
+</section>
+<!-- 5. Bottom 2x2 Ergonomic Grid of 3D Beveled Machined Response Pads -->
+<section aria-label="Response Controls" class="relative z-20 px-margin pb-5 pt-1">
+<div class="grid grid-cols-2 gap-3">
+<!-- CYAN -->
+<button class="response-pad focus-gold min-h-[76px] rounded-xl px-4 py-3 flex items-center justify-start gap-3 text-left group" type="button">
+<span class="w-5 h-5 rounded-full bg-[#22D3EE] shadow-[0_0_12px_rgba(34,211,238,0.85),inset_0_2px_2px_rgba(255,255,255,0.7)] border border-[#A5F3FC] shrink-0"></span>
+<span class="font-title-md text-title-md font-bold tracking-[0.04em] text-[#F8FAFC]">CYAN</span>
+</button>
+<!-- MAGENTA -->
+<button class="response-pad focus-gold min-h-[76px] rounded-xl px-4 py-3 flex items-center justify-start gap-3 text-left group" type="button">
+<span class="w-5 h-5 rounded-full bg-[#E879F9] shadow-[0_0_12px_rgba(232,121,249,0.85),inset_0_2px_2px_rgba(255,255,255,0.7)] border border-[#F5D0FE] shrink-0"></span>
+<span class="font-title-md text-title-md font-bold tracking-[0.04em] text-[#F8FAFC]">MAGENTA</span>
+</button>
+<!-- AMBER -->
+<button class="response-pad focus-gold min-h-[76px] rounded-xl px-4 py-3 flex items-center justify-start gap-3 text-left group" type="button">
+<span class="w-5 h-5 rounded-full bg-[#F59E0B] shadow-[0_0_12px_rgba(245,158,11,0.85),inset_0_2px_2px_rgba(255,255,255,0.7)] border border-[#FDE68A] shrink-0"></span>
+<span class="font-title-md text-title-md font-bold tracking-[0.04em] text-[#F8FAFC]">AMBER</span>
+</button>
+<!-- EMERALD -->
+<button class="response-pad focus-gold min-h-[76px] rounded-xl px-4 py-3 flex items-center justify-start gap-3 text-left group" type="button">
+<span class="w-5 h-5 rounded-full bg-[#10B981] shadow-[0_0_12px_rgba(16,185,129,0.85),inset_0_2px_2px_rgba(255,255,255,0.7)] border border-[#A7F3D0] shrink-0"></span>
+<span class="font-title-md text-title-md font-bold tracking-[0.04em] text-[#F8FAFC]">EMERALD</span>
+</button>
+</div>
+</section>
+</main>
+<script>
+    (function () {
+      const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (prefersReducedMotion) return;
+
+      const layers = document.querySelectorAll('.parallax-layer');
+      const main = document.querySelector('main');
+
+      main.addEventListener('pointermove', (e) => {
+        const rect = main.getBoundingClientRect();
+        const x = (e.clientX - rect.left) / rect.width - 0.5;
+        const y = (e.clientY - rect.top) / rect.height - 0.5;
+
+        layers.forEach((layer) => {
+          const depth = parseFloat(layer.getAttribute('data-depth') || '0.05');
+          const moveX = x * depth * 40;
+          const moveY = y * depth * 40;
+          if (layer.classList.contains('spatial-grid-floor')) {
+            layer.style.transform = `perspective(650px) rotateX(62deg) translate3d(${moveX}px, ${moveY}px, 0)`;
+          } else {
+            layer.style.transform = `translate3d(${moveX}px, ${moveY}px, 0)`;
+          }
+        });
+      });
+
+      main.addEventListener('pointerleave', () => {
+        layers.forEach((layer) => {
+          if (layer.classList.contains('spatial-grid-floor')) {
+            layer.style.transform = 'perspective(650px) rotateX(62deg)';
+          } else {
+            layer.style.transform = 'translate3d(0, 0, 0)';
+          }
+        });
+      });
+    })();
+  </script>
+</body></html>
