@@ -28,6 +28,7 @@ import com.evertrail.mindy.core.designsystem.MindyPrimaryButton
 import com.evertrail.mindy.core.designsystem.ObsidianCard
 import com.evertrail.mindy.core.neuro.AdaptiveStaircase
 import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.neuro.GameId
 import com.evertrail.mindy.core.neuro.TelemetryCalculator
 import com.evertrail.mindy.core.neuro.TrialEvent
@@ -37,6 +38,7 @@ import com.evertrail.mindy.engine.gamehost.GameController
 import com.evertrail.mindy.engine.gamehost.GameHudState
 import com.evertrail.mindy.engine.gamehost.GameModeOption
 import com.evertrail.mindy.engine.gamehost.GameSummary
+import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -91,9 +93,19 @@ private class ChangeRightController(
             return
         }
         txIdx++
-        val paidDollars = listOf(10, 20).random()
+        val skill = staircase.effectiveSkillLevel
+        val paidDollars = when {
+            skill < 2.4f -> listOf(5, 10).random()
+            skill < 5.5f -> listOf(10, 20).random()
+            else -> listOf(20, 50).random()
+        }
         val dollars = Random.nextInt(1, paidDollars)
-        val cents = listOf(0, 5, 10, 15, 20, 25, 35, 45, 50, 60, 65, 75, 85, 90, 95).random()
+        val centsPool = when {
+            skill < 2.2f -> listOf(0, 25, 50, 75)
+            skill < 4.8f -> listOf(0, 10, 20, 25, 40, 50, 60, 75, 80, 90)
+            else -> listOf(5, 15, 20, 35, 45, 55, 65, 70, 85, 95)
+        }
+        val cents = centsPool.random()
         val price = (dollars * 100 + cents).coerceAtMost(paidDollars * 100 - 25)
         startMs = System.currentTimeMillis()
         uiState.value = uiState.value.copy(
@@ -126,7 +138,8 @@ private class ChangeRightController(
         val correct = state.selectedCents == due
         val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - startMs, baselineLatencyMs)
         if (correct) sensory.onHit() else sensory.onError()
-        staircase.recordTrial(correct)
+        val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 9500L, floorMs = 3000L, halfLifeLevels = 5.5f)
+        staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt, weight = 1.25f)
         trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
         uiState.value = state.copy(
             lastCorrect = correct,
@@ -161,6 +174,25 @@ class ChangeRightPlugin @Inject constructor() : BrainGamePlugin {
     override val modes = listOf(
         GameModeOption("currency", "Exact Change", "Mental arithmetic & numerical working memory."),
     )
+
+    override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
+        val bills = when {
+            skillLevel < 2.4f -> "$5–$10"
+            skillLevel < 5.5f -> "$10–$20"
+            else -> "$20–$50"
+        }
+        val coins = when {
+            skillLevel < 2.2f -> "Quarters"
+            skillLevel < 4.8f -> "Dimes+"
+            else -> "Nickels+"
+        }
+        val paceSec = DifficultyCurves.asymptoticDecayMs(skillLevel, 9500L, 3000L, 5.5f) / 1000f
+        return listOf(
+            ParameterStat("Bill range", bills),
+            ParameterStat("Precision", coins),
+            ParameterStat("Target pace", "${"%.1f".format(paceSec)}s"),
+        )
+    }
 
     @Composable
     override fun CardPreviewGlyph(modifier: Modifier) {

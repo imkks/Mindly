@@ -27,6 +27,7 @@ import com.evertrail.mindy.core.designsystem.MindyColors
 import com.evertrail.mindy.core.designsystem.ObsidianCard
 import com.evertrail.mindy.core.neuro.AdaptiveStaircase
 import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.neuro.GameId
 import com.evertrail.mindy.core.neuro.TelemetryCalculator
 import com.evertrail.mindy.core.neuro.TrialEvent
@@ -36,6 +37,7 @@ import com.evertrail.mindy.engine.gamehost.GameController
 import com.evertrail.mindy.engine.gamehost.GameHudState
 import com.evertrail.mindy.engine.gamehost.GameModeOption
 import com.evertrail.mindy.engine.gamehost.GameSummary
+import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -52,6 +54,8 @@ private data class NoiseUiState(
     val flankerPointsLeft: Boolean = false,
     val distractorBanner: String = "SYSTEM PING • IGNORE",
     val showBannerTop: Boolean = true,
+    val showBanner: Boolean = false,
+    val flankerPairs: Int = 2,
     val lastCorrect: Boolean? = null,
 )
 
@@ -91,15 +95,21 @@ private class NoiseFilterController(
             return
         }
         currentTrial++
+        val skill = staircase.effectiveSkillLevel
         val centerLeft = Random.nextBoolean()
-        val incongruent = Random.nextFloat() < 0.65f
+        val incongruentProb = DifficultyCurves.asymptoticApproach(skill, start = 0.35f, ceiling = 0.88f, halfLifeLevels = 5.0f)
+        val incongruent = Random.nextFloat() < incongruentProb
         val flankerLeft = if (incongruent) !centerLeft else centerLeft
+        val flankerPairs = DifficultyCurves.bandedInt(skill, floatArrayOf(2.5f, 5.5f, 8.5f), intArrayOf(1, 2, 3, 4))
+        val bannerProb = if (skill < 2.2f) 0f else DifficultyCurves.asymptoticApproach(skill - 1.2f, start = 0.30f, ceiling = 1.0f, halfLifeLevels = 3.5f)
         trialStartMs = System.currentTimeMillis()
         uiState.value = NoiseUiState(
             centerPointsLeft = centerLeft,
             flankerPointsLeft = flankerLeft,
             distractorBanner = banners.random(),
             showBannerTop = Random.nextBoolean(),
+            showBanner = Random.nextFloat() < bannerProb,
+            flankerPairs = flankerPairs,
             lastCorrect = uiState.value.lastCorrect,
         )
         _hudState.value = GameHudState(
@@ -117,7 +127,8 @@ private class NoiseFilterController(
         val correct = userLeft == state.centerPointsLeft
         val incongruent = state.centerPointsLeft != state.flankerPointsLeft
         if (correct) sensory.onHit() else sensory.onError()
-        staircase.recordTrial(correct)
+        val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 1250L, floorMs = 420L, halfLifeLevels = 5.5f)
+        staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt)
         trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, isSwitchTrial = incongruent, difficultyTier = staircase.currentTier))
         uiState.value = state.copy(lastCorrect = correct)
         nextTrial()
@@ -148,6 +159,17 @@ class NoiseFilterPlugin @Inject constructor() : BrainGamePlugin {
     override val modes = listOf(
         GameModeOption("flanker", "Eriksen Flanker", "Suppresses peripheral flankers and fake alert clutter."),
     )
+
+    override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
+        val conflictPct = (DifficultyCurves.asymptoticApproach(skillLevel, 0.35f, 0.88f, 5.0f) * 100f).roundToInt()
+        val pairs = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(2.5f, 5.5f, 8.5f), intArrayOf(1, 2, 3, 4))
+        val pace = DifficultyCurves.asymptoticDecayMs(skillLevel, 1250L, 420L, 5.5f)
+        return listOf(
+            ParameterStat("Flankers", "${pairs * 2}"),
+            ParameterStat("Conflict", "$conflictPct%"),
+            ParameterStat("Target pace", "$pace ms"),
+        )
+    }
 
     @Composable
     override fun CardPreviewGlyph(modifier: Modifier) {
@@ -181,7 +203,7 @@ class NoiseFilterPlugin @Inject constructor() : BrainGamePlugin {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            if (state.showBannerTop) {
+            if (state.showBanner && state.showBannerTop) {
                 GlowPill(state.distractorBanner, MindyColors.SignalCoral)
             } else {
                 Spacer(Modifier.height(28.dp))
@@ -203,13 +225,14 @@ class NoiseFilterPlugin @Inject constructor() : BrainGamePlugin {
                     },
                 ) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        val flankerStr = List(state.flankerPairs.coerceIn(1, 4)) { f }.joinToString(" ")
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text("$f $f", fontSize = 46.sp, color = MindyColors.TextMuted)
-                            Text(c, fontSize = 66.sp, fontWeight = FontWeight.ExtraBold, color = MindyColors.FocusViolet)
-                            Text("$f $f", fontSize = 46.sp, color = MindyColors.TextMuted)
+                            Text(flankerStr, fontSize = if (state.flankerPairs >= 3) 34.sp else 46.sp, color = MindyColors.TextMuted)
+                            Text(c, fontSize = 62.sp, fontWeight = FontWeight.ExtraBold, color = MindyColors.FocusViolet)
+                            Text(flankerStr, fontSize = if (state.flankerPairs >= 3) 34.sp else 46.sp, color = MindyColors.TextMuted)
                         }
                     }
                 }
@@ -217,7 +240,7 @@ class NoiseFilterPlugin @Inject constructor() : BrainGamePlugin {
                 EllipticalContactShadow(width = 220.dp, height = 22.dp)
             }
 
-            if (!state.showBannerTop) {
+            if (state.showBanner && !state.showBannerTop) {
                 GlowPill(state.distractorBanner, MindyColors.MemoryAmber)
             } else {
                 Spacer(Modifier.height(28.dp))

@@ -30,6 +30,7 @@ import com.evertrail.mindy.core.designsystem.MindyColors
 import com.evertrail.mindy.core.designsystem.ObsidianCard
 import com.evertrail.mindy.core.neuro.AdaptiveStaircase
 import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.neuro.GameId
 import com.evertrail.mindy.core.neuro.TelemetryCalculator
 import com.evertrail.mindy.core.neuro.TrialEvent
@@ -39,6 +40,7 @@ import com.evertrail.mindy.engine.gamehost.GameController
 import com.evertrail.mindy.engine.gamehost.GameHudState
 import com.evertrail.mindy.engine.gamehost.GameModeOption
 import com.evertrail.mindy.engine.gamehost.GameSummary
+import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -95,12 +97,21 @@ private class ShapeSortController(
 
     val uiState = MutableStateFlow(ShapeSortUiState())
 
+    private fun activePool(): List<WcstRule> =
+        if (staircase.effectiveSkillLevel < 2.8f) listOf(WcstRule.COLOR, WcstRule.SHAPE) else WcstRule.entries
+
+    private fun nextShiftThreshold(): Int {
+        val base = DifficultyCurves.bandedInt(staircase.effectiveSkillLevel, floatArrayOf(3.0f, 6.0f, 9.0f), intArrayOf(7, 6, 5, 4))
+        return (base..base + 1).random()
+    }
+
     override fun start() {
         currentTrial = 0
         streakOnRule = 0
         perseverativeErrors = 0
         previousRule = null
-        activeRule = WcstRule.entries.random()
+        activeRule = activePool().random()
+        shiftThreshold = nextShiftThreshold()
         trials.clear()
         nextToken()
     }
@@ -151,7 +162,8 @@ private class ShapeSortController(
             streakOnRule = 0
         }
 
-        staircase.recordTrial(correct)
+        val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 2400L, floorMs = 780L, halfLifeLevels = 5.5f)
+        staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt)
         trials.add(
             TrialEvent(
                 isCorrect = correct,
@@ -164,9 +176,10 @@ private class ShapeSortController(
         var note = if (correct) "Match!" else "No match — try another dimension"
         if (streakOnRule >= shiftThreshold) {
             previousRule = activeRule
-            activeRule = WcstRule.entries.filter { it != activeRule }.random()
+            val pool = activePool()
+            activeRule = pool.filter { it != activeRule }.randomOrNull() ?: pool.first()
             streakOnRule = 0
-            shiftThreshold = (5..7).random()
+            shiftThreshold = nextShiftThreshold()
             isRuleSwitchTrial = true
             sensory.onRuleShift()
             note = if (modeId == "cued") "Rule shifted → ${activeRule.name}" else "Silent shift occurred…"
@@ -217,6 +230,17 @@ class ShapeSortPlugin @Inject constructor() : BrainGamePlugin {
         GameModeOption("wcst", "Silent WCST", "Infer the hidden sorting rule from feedback; shifts silently."),
         GameModeOption("cued", "Cued Rule", "Shows the active rule explicitly as you sort."),
     )
+
+    override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
+        val dims = if (skillLevel < 2.8f) 2 else 3
+        val shift = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(3.0f, 6.0f, 9.0f), intArrayOf(7, 6, 5, 4))
+        val pace = DifficultyCurves.asymptoticDecayMs(skillLevel, 2400L, 780L, 5.5f)
+        return listOf(
+            ParameterStat("Dimensions", "$dims"),
+            ParameterStat("Shift cadence", "Every $shift–${shift + 1}"),
+            ParameterStat("Target pace", "$pace ms"),
+        )
+    }
 
     @Composable
     override fun CardPreviewGlyph(modifier: Modifier) {

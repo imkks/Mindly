@@ -53,6 +53,7 @@ import com.evertrail.mindy.core.designsystem.RadarAxisUi
 import com.evertrail.mindy.core.designsystem.SegmentedPillToggle
 import com.evertrail.mindy.core.designsystem.SmoothAreaTrendChart
 import com.evertrail.mindy.core.designsystem.TrendPointUi
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.designsystem.accentColor
 import com.evertrail.mindy.core.neuro.BiomarkerSnapshot
 import com.evertrail.mindy.core.neuro.CognitiveCategory
@@ -449,7 +450,7 @@ fun ProgressScreen(
                                                 maxLines = 1,
                                             )
                                             Text(
-                                                text = if (m.isCalibrated) "/100 · T${m.currentTier}" else "/100 · ${m.calibrationProgress}/5",
+                                                text = if (m.isCalibrated) "/100 · ${DifficultyCurves.formatTierBadge(m.currentTier)}" else "/100 · ${m.calibrationProgress}/5",
                                                 style = TextStyle(
                                                     fontFamily = MindyMonoFont,
                                                     fontWeight = FontWeight.Normal,
@@ -761,7 +762,7 @@ fun ProgressScreen(
                                             )
                                         }
                                         Text(
-                                            text = "$accPct% · $rtLabel · T${session.endTier}",
+                                            text = "$accPct% · $rtLabel · ${DifficultyCurves.formatTierBadge(session.endTier)}",
                                             style = TextStyle(
                                                 fontFamily = MindyMonoFont,
                                                 fontWeight = FontWeight.Normal,

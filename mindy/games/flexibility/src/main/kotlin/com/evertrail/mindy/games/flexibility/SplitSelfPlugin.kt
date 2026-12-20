@@ -25,6 +25,7 @@ import com.evertrail.mindy.core.designsystem.MindyColors
 import com.evertrail.mindy.core.designsystem.ObsidianCard
 import com.evertrail.mindy.core.neuro.AdaptiveStaircase
 import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.neuro.GameId
 import com.evertrail.mindy.core.neuro.TelemetryCalculator
 import com.evertrail.mindy.core.neuro.TrialEvent
@@ -34,6 +35,7 @@ import com.evertrail.mindy.engine.gamehost.GameController
 import com.evertrail.mindy.engine.gamehost.GameHudState
 import com.evertrail.mindy.engine.gamehost.GameModeOption
 import com.evertrail.mindy.engine.gamehost.GameSummary
+import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -89,64 +91,72 @@ private class SplitSelfController(
     override fun resume() { trialStartMs = System.currentTimeMillis() }
     override fun stop() { scope.cancel() }
 
-    private fun generateTrap(): CrtTrap = when (Random.nextInt(3)) {
-        0 -> {
-            // Denominator Neglect: larger raw numerator has WORSE odds!
-            val smallNum = Random.nextInt(1, 4)
-            val smallDen = smallNum * listOf(5, 8, 10).random()
-            val smallPct = (smallNum * 100.0 / smallDen)
-            val bigDen = 100
-            val bigNum = (smallPct - Random.nextInt(2, 6)).roundToInt().coerceIn(smallNum + 1, 30)
-            val bigPct = bigNum.toDouble()
-            val swap = Random.nextBoolean()
-            val smallText = "$smallNum winning orbs in $smallDen"
-            val bigText = "$bigNum winning orbs in $bigDen"
-            CrtTrap(
-                categoryLabel = "DENOMINATOR NEGLECT",
-                prompt = "Which jar gives a HIGHER chance of drawing a winning orb?",
-                optionA = if (swap) bigText else smallText,
-                optionB = if (swap) smallText else bigText,
-                answerIsA = !swap,
-                explanation = "$smallNum/$smallDen = ${smallPct.roundToInt()}% vs $bigNum/$bigDen = ${bigPct.roundToInt()}%",
-            )
-        }
-        1 -> {
-            // Framing Flip: % Success vs % Failure
-            val passA = Random.nextInt(58, 86)
-            val failB = (100 - passA) + listOf(-6, -4, 4, 6).random()
-            val passB = 100 - failB
-            val aIsBetter = passA > passB
-            val swap = Random.nextBoolean()
-            val textA = "$passA% Success Rate"
-            val textB = "$failB% Failure Rate"
-            CrtTrap(
-                categoryLabel = "FRAMING FLIP",
-                prompt = "Which protocol has the HIGHER true success rate?",
-                optionA = if (swap) textB else textA,
-                optionB = if (swap) textA else textB,
-                answerIsA = if (swap) !aIsBetter else aIsBetter,
-                explanation = "$failB% failure = $passB% success vs $passA% success",
-            )
-        }
-        else -> {
-            // Proportional Gain Trap: raw dollar gain vs percentage gain
-            val baseA = listOf(20, 25, 40, 50).random()
-            val gainA = (baseA * listOf(0.25, 0.30, 0.40).random()).roundToInt()
-            val baseB = baseA * listOf(4, 5).random()
-            val gainB = (baseB * listOf(0.10, 0.15).random()).roundToInt()
-            val pctA = (gainA * 100.0 / baseA).roundToInt()
-            val pctB = (gainB * 100.0 / baseB).roundToInt()
-            val swap = Random.nextBoolean()
-            val textA = "+$$gainA on a $$baseA stake"
-            val textB = "+$$gainB on a $$baseB stake"
-            CrtTrap(
-                categoryLabel = "RATIO OVERRIDE",
-                prompt = "Which option delivers a HIGHER percentage return?",
-                optionA = if (swap) textB else textA,
-                optionB = if (swap) textA else textB,
-                answerIsA = !swap,
-                explanation = "$pctA% return vs $pctB% return",
-            )
+    private fun generateTrap(): CrtTrap {
+        val skill = staircase.effectiveSkillLevel
+        val tight = skill >= 4.5f
+        return when (Random.nextInt(3)) {
+            0 -> {
+                // Denominator Neglect: narrower margin at higher skill!
+                val smallNum = Random.nextInt(1, 4)
+                val smallDen = smallNum * listOf(5, 8, 10).random()
+                val smallPct = (smallNum * 100.0 / smallDen)
+                val bigDen = 100
+                val gap = if (tight) Random.nextInt(1, 3) else Random.nextInt(3, 7)
+                val bigNum = (smallPct - gap).roundToInt().coerceIn(smallNum + 1, 30)
+                val bigPct = bigNum.toDouble()
+                val swap = Random.nextBoolean()
+                val smallText = "$smallNum winning orbs in $smallDen"
+                val bigText = "$bigNum winning orbs in $bigDen"
+                CrtTrap(
+                    categoryLabel = "DENOMINATOR NEGLECT",
+                    prompt = "Which jar gives a HIGHER chance of drawing a winning orb?",
+                    optionA = if (swap) bigText else smallText,
+                    optionB = if (swap) smallText else bigText,
+                    answerIsA = !swap,
+                    explanation = "$smallNum/$smallDen = ${smallPct.roundToInt()}% vs $bigNum/$bigDen = ${bigPct.roundToInt()}%",
+                )
+            }
+            1 -> {
+                // Framing Flip: tighter percentage delta at higher skill!
+                val passA = Random.nextInt(58, 86)
+                val deltaList = if (tight) listOf(-3, -2, -1, 1, 2, 3) else listOf(-8, -6, 6, 8)
+                val failB = (100 - passA) + deltaList.random()
+                val passB = 100 - failB
+                val aIsBetter = passA > passB
+                val swap = Random.nextBoolean()
+                val textA = "$passA% Success Rate"
+                val textB = "$failB% Failure Rate"
+                CrtTrap(
+                    categoryLabel = "FRAMING FLIP",
+                    prompt = "Which protocol has the HIGHER true success rate?",
+                    optionA = if (swap) textB else textA,
+                    optionB = if (swap) textA else textB,
+                    answerIsA = if (swap) !aIsBetter else aIsBetter,
+                    explanation = "$failB% failure = $passB% success vs $passA% success",
+                )
+            }
+            else -> {
+                // Proportional Gain Trap: closer percentage returns at higher skill!
+                val baseA = listOf(20, 25, 40, 50).random()
+                val rateA = if (tight) listOf(0.20, 0.24, 0.25).random() else listOf(0.30, 0.40).random()
+                val gainA = (baseA * rateA).roundToInt()
+                val baseB = baseA * listOf(4, 5).random()
+                val rateB = if (tight) listOf(0.15, 0.16, 0.18).random() else listOf(0.10, 0.12).random()
+                val gainB = (baseB * rateB).roundToInt()
+                val pctA = (gainA * 100.0 / baseA).roundToInt()
+                val pctB = (gainB * 100.0 / baseB).roundToInt()
+                val swap = Random.nextBoolean()
+                val textA = "+$$gainA on a $$baseA stake"
+                val textB = "+$$gainB on a $$baseB stake"
+                CrtTrap(
+                    categoryLabel = "RATIO OVERRIDE",
+                    prompt = "Which option delivers a HIGHER percentage return?",
+                    optionA = if (swap) textB else textA,
+                    optionB = if (swap) textA else textB,
+                    answerIsA = !swap,
+                    explanation = "$pctA% return vs $pctB% return",
+                )
+            }
         }
     }
 
@@ -172,7 +182,8 @@ private class SplitSelfController(
         val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - trialStartMs, baselineLatencyMs)
         val correct = isOptionA == state.trap.answerIsA
         if (correct) sensory.onHit() else sensory.onError()
-        staircase.recordTrial(correct)
+        val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 7500L, floorMs = 2400L, halfLifeLevels = 5.5f)
+        staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt)
         trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
         uiState.value = state.copy(
             lastCorrect = correct,
@@ -205,6 +216,15 @@ class SplitSelfPlugin @Inject constructor() : BrainGamePlugin {
     override val modes = listOf(
         GameModeOption("procedural", "Procedural CRT Traps", "Zero static riddles — fresh structural traps every run."),
     )
+
+    override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
+        val margin = if (skillLevel >= 4.5f) "Tight (±1–3%)" else "Clear (±4–8%)"
+        val paceSec = DifficultyCurves.asymptoticDecayMs(skillLevel, 7500L, 2400L, 5.5f) / 1000f
+        return listOf(
+            ParameterStat("Ratio margin", margin),
+            ParameterStat("Target pace", "${"%.1f".format(paceSec)}s"),
+        )
+    }
 
     @Composable
     override fun CardPreviewGlyph(modifier: Modifier) {

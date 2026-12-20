@@ -7,7 +7,7 @@ plugins {
 
 android {
     namespace = "com.evertrail.mindy.core.sensory"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         minSdk = 26

@@ -26,6 +26,7 @@ import com.evertrail.mindy.core.designsystem.MindyColors
 import com.evertrail.mindy.core.designsystem.ObsidianCard
 import com.evertrail.mindy.core.neuro.AdaptiveStaircase
 import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.neuro.GameId
 import com.evertrail.mindy.core.neuro.TelemetryCalculator
 import com.evertrail.mindy.core.neuro.TrialEvent
@@ -35,6 +36,7 @@ import com.evertrail.mindy.engine.gamehost.GameController
 import com.evertrail.mindy.engine.gamehost.GameHudState
 import com.evertrail.mindy.engine.gamehost.GameModeOption
 import com.evertrail.mindy.engine.gamehost.GameSummary
+import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -89,16 +91,28 @@ private class LogicChainsController(
     override fun stop() { scope.cancel() }
 
     private fun generatePuzzle(): ChainPuzzle {
-        val kind = Random.nextInt(if (staircase.currentTier >= 2) 3 else 2)
+        val skill = staircase.effectiveSkillLevel
+        // Gently ramp rule families: L1 simple arithmetic, L2+ growing delta, L4+ multiply-offset, L6+ dual-interleaved
+        val maxFamily = DifficultyCurves.bandedInt(skill, floatArrayOf(2.0f, 4.0f, 6.2f), intArrayOf(1, 2, 3, 4))
+        val kind = Random.nextInt(maxFamily)
         val terms: List<Int>
         val answer: Int
         val rule: String
         when (kind) {
             0 -> {
+                // Steady arithmetic progression (+step)
+                val start = Random.nextInt(2, 14)
+                val step = Random.nextInt(2, (6 + skill.toInt()).coerceAtMost(18))
+                val list = List(5) { i -> start + step * i }
+                terms = list.take(4)
+                answer = list.last()
+                rule = "Add +$step each step"
+            }
+            1 -> {
                 // Growing delta progression (+d, +d+step, ...)
                 val start = Random.nextInt(2, 12)
                 var d = Random.nextInt(2, 6)
-                val step = Random.nextInt(1, 4)
+                val step = Random.nextInt(1, if (skill >= 6.0f) 6 else 4)
                 val list = mutableListOf(start)
                 repeat(4) {
                     list.add(list.last() + d)
@@ -108,11 +122,11 @@ private class LogicChainsController(
                 answer = list.last()
                 rule = "Difference increases by +$step each step"
             }
-            1 -> {
-                // Multiplicative + offset (×2 + c)
+            2 -> {
+                // Multiplicative + offset (×2 + c or ×3 + c at high skill)
                 val start = Random.nextInt(2, 6)
-                val mult = 2
-                val offset = Random.nextInt(-1, 4)
+                val mult = if (skill >= 7.5f && Random.nextBoolean()) 3 else 2
+                val offset = Random.nextInt(-2, 5)
                 val list = mutableListOf(start)
                 repeat(4) { list.add(list.last() * mult + offset) }
                 terms = list.take(4)
@@ -121,16 +135,17 @@ private class LogicChainsController(
             }
             else -> {
                 // Dual-interleaved series (even/odd slots follow separate arithmetic deltas)
-                val a0 = Random.nextInt(2, 9); val da = Random.nextInt(3, 7)
-                val b0 = Random.nextInt(10, 20); val db = Random.nextInt(-4, -1)
+                val a0 = Random.nextInt(2, 9); val da = Random.nextInt(3, 8)
+                val b0 = Random.nextInt(10, 22); val db = Random.nextInt(-5, -1)
                 terms = listOf(a0, b0, a0 + da, b0 + db)
                 answer = a0 + 2 * da
                 rule = "Alternating slots: +$da and $db"
             }
         }
         val opts = mutableSetOf(answer)
+        val spread = if (skill >= 5.0f) listOf(-3, -2, -1, 1, 2, 3, 4) else listOf(-8, -5, -3, 3, 5, 8, 11)
         while (opts.size < 4) {
-            val distractor = answer + listOf(-6, -4, -2, -1, 1, 2, 3, 5, 7).random()
+            val distractor = answer + spread.random()
             if (distractor > 0) opts.add(distractor)
         }
         return ChainPuzzle(terms, answer, opts.shuffled(), rule)
@@ -158,7 +173,8 @@ private class LogicChainsController(
         val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - startMs, baselineLatencyMs)
         val correct = value == state.puzzle.answer
         if (correct) sensory.onHit() else sensory.onError()
-        staircase.recordTrial(correct)
+        val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 8500L, floorMs = 2600L, halfLifeLevels = 5.5f)
+        staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt)
         trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
         uiState.value = state.copy(
             lastCorrect = correct,
@@ -191,6 +207,15 @@ class LogicChainsPlugin @Inject constructor() : BrainGamePlugin {
     override val modes = listOf(
         GameModeOption("inductive", "Series Induction", "Procedural non-repeating Raven-style chains."),
     )
+
+    override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
+        val families = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(2.0f, 4.0f, 6.2f), intArrayOf(1, 2, 3, 4))
+        val paceSec = DifficultyCurves.asymptoticDecayMs(skillLevel, 8500L, 2600L, 5.5f) / 1000f
+        return listOf(
+            ParameterStat("Rule families", "$families / 4"),
+            ParameterStat("Target pace", "${"%.1f".format(paceSec)}s"),
+        )
+    }
 
     @Composable
     override fun CardPreviewGlyph(modifier: Modifier) {

@@ -37,6 +37,7 @@ import com.evertrail.mindy.core.designsystem.MindyColors
 import com.evertrail.mindy.core.designsystem.MindyDisplayFont
 import com.evertrail.mindy.core.neuro.AdaptiveStaircase
 import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.neuro.GameId
 import com.evertrail.mindy.core.neuro.TelemetryCalculator
 import com.evertrail.mindy.core.neuro.TrialEvent
@@ -46,6 +47,7 @@ import com.evertrail.mindy.engine.gamehost.GameController
 import com.evertrail.mindy.engine.gamehost.GameHudState
 import com.evertrail.mindy.engine.gamehost.GameModeOption
 import com.evertrail.mindy.engine.gamehost.GameSummary
+import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -83,14 +85,18 @@ private class FocusGridController(
     private var finished = false
     private var lastTapMs = 0L
     private var startMs = 0L
+    private var boardStartMs = 0L
+    private var boardErrors = 0
     private var timerJob: Job? = null
 
-    private val gridDim: Int = when {
-        staircase.currentTier <= 1 -> 3
-        staircase.currentTier <= 3 -> 4
-        else -> 5
-    }
-    private val totalBoards: Int = if (gridDim == 5) 1 else 2
+    private fun currentGridDim(): Int = DifficultyCurves.bandedInt(
+        staircase.effectiveSkillLevel,
+        floatArrayOf(2.5f, 5.5f, 9.0f),
+        intArrayOf(3, 4, 5, 6),
+    )
+
+    private var gridDim: Int = currentGridDim()
+    private val totalBoards: Int = if (gridDim >= 5) 1 else 2
 
     private val _state = MutableStateFlow(FocusGridState(gridDim = gridDim, totalTargets = gridDim * gridDim, totalBoards = totalBoards))
     val state: StateFlow<FocusGridState> = _state.asStateFlow()
@@ -117,11 +123,12 @@ private class FocusGridController(
                     val cur = _state.value
                     val doneCount = (cur.boardIndex - 1) * cur.totalTargets + (cur.nextTarget - 1)
                     val maxCount = totalBoards * cur.totalTargets
-                    val acc = if (trials.isEmpty()) 100 else (staircase.overallAccuracy * 100f).roundToInt()
+                    val acc = if (trials.isEmpty()) 100 else ((trials.count { it.isCorrect }.toFloat() / trials.size) * 100f).roundToInt()
                     _hudState.value = GameHudState(
                         progressLabel = "%.1f s".format(elapsed / 1000f),
                         progressFraction = (doneCount.toFloat() / maxCount).coerceIn(0f, 1f),
                         currentTier = staircase.currentTier,
+                        currentSkillLevel = staircase.skillLevel,
                         accuracyPercent = acc,
                     )
                 }
@@ -146,6 +153,9 @@ private class FocusGridController(
     }
 
     private fun generateBoard(boardNum: Int) {
+        gridDim = currentGridDim()
+        boardErrors = 0
+        boardStartMs = System.currentTimeMillis()
         val total = gridDim * gridDim
         val nums = (1..total).shuffled()
         _state.value = _state.value.copy(
@@ -168,7 +178,6 @@ private class FocusGridController(
         if (num == cur.nextTarget) {
             lastTapMs = now
             sensory.onHit()
-            staircase.recordTrial(true)
             trials.add(
                 TrialEvent(
                     isCorrect = true,
@@ -179,6 +188,18 @@ private class FocusGridController(
             )
             val iiv = TelemetryCalculator.computeFocusStability(trials)
             if (num >= cur.totalTargets) {
+                val avgCellRt = ((now - boardStartMs).coerceAtLeast(300L) / cur.totalTargets.coerceAtLeast(1))
+                val targetCellRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 1350L, floorMs = 420L, halfLifeLevels = 5.5f)
+                val cleanBoard = boardErrors <= 1
+                // Score once per completed board (with appropriate weight) so a single board doesn't inflate tiers
+                repeat(if (cleanBoard) 2 else 1) {
+                    staircase.recordTrial(
+                        isCorrect = cleanBoard,
+                        reactionTimeMs = avgCellRt,
+                        targetRtMs = targetCellRt,
+                        weight = if (totalBoards == 1) 1.8f else 1.3f,
+                    )
+                }
                 if (cur.boardIndex >= totalBoards) {
                     _state.value = cur.copy(nextTarget = num + 1, liveIivScore = iiv)
                     finishSession()
@@ -190,8 +211,8 @@ private class FocusGridController(
                 _state.value = cur.copy(nextTarget = num + 1, liveIivScore = iiv)
             }
         } else {
+            boardErrors++
             sensory.onError()
-            staircase.recordTrial(false)
             trials.add(
                 TrialEvent(
                     isCorrect = false,
@@ -216,11 +237,12 @@ private class FocusGridController(
         timerJob?.cancel()
         val elapsed = (System.currentTimeMillis() - startMs).coerceAtLeast(0L)
         val median = TelemetryCalculator.medianReactionTimeMs(trials)
-        val acc = staircase.overallAccuracy
+        val acc = if (trials.isEmpty()) 0f else trials.count { it.isCorrect }.toFloat() / trials.size.toFloat()
         _hudState.value = GameHudState(
             progressLabel = "%.1f s".format(elapsed / 1000f),
             progressFraction = 1f,
             currentTier = staircase.currentTier,
+            currentSkillLevel = staircase.skillLevel,
             accuracyPercent = (acc * 100f).roundToInt(),
             isFinished = true,
         )
@@ -245,9 +267,18 @@ class FocusGridPlugin @Inject constructor() : BrainGamePlugin {
     override val instructionSummary: String =
         "Hold a soft gaze near the center fixation ring and tap the numbers strictly in ascending order (1 → 2 → 3 → …) using peripheral vision."
     override val modes: List<GameModeOption> = listOf(
-        GameModeOption("standard", "Schulte Scan", "Clean ascending grid scaled from 3×3 to 5×5."),
+        GameModeOption("standard", "Schulte Scan", "Clean ascending grid scaled from 3×3 to 6×6."),
         GameModeOption("distractor", "Parity Filter", "Subtle parity tinting challenges selective focus."),
     )
+
+    override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
+        val dim = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(2.5f, 5.5f, 9.0f), intArrayOf(3, 4, 5, 6))
+        val pace = DifficultyCurves.asymptoticDecayMs(skillLevel, 1350L, 420L, 5.5f)
+        return listOf(
+            ParameterStat("Grid", "${dim}×$dim"),
+            ParameterStat("Target pace", "$pace ms/cell"),
+        )
+    }
 
     @Composable
     override fun CardPreviewGlyph(modifier: Modifier) {

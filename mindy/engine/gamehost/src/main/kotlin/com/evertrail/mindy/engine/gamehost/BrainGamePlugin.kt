@@ -17,10 +17,20 @@ data class GameModeOption(
     val description: String,
 )
 
+/**
+ * Describes a concrete gameplay parameter (e.g. Exposure "340 ms", Grid "4×4", Switch rate "45%")
+ * that scales continuously with the player's adaptive skill level.
+ */
+data class ParameterStat(
+    val label: String,
+    val value: String,
+)
+
 data class GameHudState(
     val progressLabel: String = "",
     val progressFraction: Float = 0f,
     val currentTier: Int = 1,
+    val currentSkillLevel: Float = currentTier.toFloat(),
     val accuracyPercent: Int = 100,
     val statusHint: String = "",
     val isFinished: Boolean = false,
@@ -38,6 +48,8 @@ data class GameSummary(
     val biasInsights: List<BiasInsight> = emptyList(),
     val plantedThreadTokens: List<String>? = null,
     val plantedThreadLabel: String? = null,
+    val endSkillLevel: Float = endTier.toFloat(),
+    val customStateFloat: Float? = null,
 )
 
 interface GameController {
@@ -57,6 +69,16 @@ interface BrainGamePlugin {
     val instructionSummary: String
     val modes: List<GameModeOption>
     val supportsMemoryThread: Boolean get() = false
+
+    /**
+     * Returns 2–3 human-readable difficulty parameters for the given continuous [skillLevel]
+     * and [modeId], displayed on Briefing and Session Summary screens so users can see the
+     * exact cognitive parameters improving with usage.
+     */
+    fun describeParameters(
+        skillLevel: Float,
+        modeId: String = modes.firstOrNull()?.id ?: "standard",
+    ): List<ParameterStat> = emptyList()
 
     @Composable
     fun CardPreviewGlyph(modifier: Modifier)

@@ -26,6 +26,7 @@ import com.evertrail.mindy.core.designsystem.MindyColors
 import com.evertrail.mindy.core.designsystem.ObsidianCard
 import com.evertrail.mindy.core.neuro.AdaptiveStaircase
 import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.neuro.GameId
 import com.evertrail.mindy.core.neuro.TelemetryCalculator
 import com.evertrail.mindy.core.neuro.TrialEvent
@@ -35,6 +36,7 @@ import com.evertrail.mindy.engine.gamehost.GameController
 import com.evertrail.mindy.engine.gamehost.GameHudState
 import com.evertrail.mindy.engine.gamehost.GameModeOption
 import com.evertrail.mindy.engine.gamehost.GameSummary
+import com.evertrail.mindy.engine.gamehost.ParameterStat
 import com.evertrail.mindy.engine.gamehost.IsometricProjection
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -120,13 +122,19 @@ private class RoomRecall3DController(
             return
         }
         currentRound++
-        val size = if (staircase.currentTier >= 4) 4 else 3
-        val count = (3 + staircase.currentTier / 3).coerceIn(3, 5)
+        val skill = staircase.effectiveSkillLevel
+        val size = DifficultyCurves.bandedInt(skill, floatArrayOf(4.0f, 8.2f), intArrayOf(3, 4, 5))
+        val count = DifficultyCurves.bandedInt(skill, floatArrayOf(2.2f, 4.5f, 6.8f, 9.2f, 11.5f), intArrayOf(2, 3, 4, 5, 6, 7))
+        val studyMs = DifficultyCurves.asymptoticDecayMs(skill, startMs = 4800L, floorMs = 1900L, halfLifeLevels = 5.5f)
         val allTiles = buildList {
             for (r in 0 until size) for (c in 0 until size) add(c to r)
         }
         val targets = allTiles.shuffled().take(count).toSet()
-        val deltaDeg = if (staircase.currentTier >= 3 && currentRound % 2 == 0) 180 else 90
+        val deltaDeg = when {
+            skill < 2.2f -> 90
+            skill < 5.0f -> if (currentRound % 2 == 0) 180 else 90
+            else -> listOf(90, 180, 270).random()
+        }
         val startYaw = 38f
 
         uiState.value = RoomUiState(
@@ -141,7 +149,7 @@ private class RoomRecall3DController(
 
         job?.cancel()
         job = scope.launch {
-            delay(4200L)
+            delay(studyMs)
             sensory.onRuleShift()
             uiState.value = uiState.value.copy(
                 phase = RoomPhase.ROTATE,
@@ -168,7 +176,7 @@ private class RoomRecall3DController(
             val perfect = hits == state.targetTiles.size
             val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - recallStartMs, baselineLatencyMs)
             if (perfect) sensory.onHit() else sensory.onError()
-            staircase.recordTrial(perfect)
+            staircase.recordTrial(perfect, weight = 1.4f)
             trials.add(TrialEvent(isCorrect = perfect, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
             uiState.value = uiState.value.copy(phase = RoomPhase.FEEDBACK, selectedTiles = nextSel)
             updateHud(if (perfect) "Allocentric lock!" else "Got $hits / ${state.targetTiles.size} after ${state.rotationDeltaDeg}° turn")
@@ -214,6 +222,17 @@ class RoomRecall3DPlugin @Inject constructor() : BrainGamePlugin {
     override val modes = listOf(
         GameModeOption("isometric", "Allocentric 2.5D", "Rotating wireframe chamber built natively on Compose Canvas."),
     )
+
+    override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
+        val size = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(4.0f, 8.2f), intArrayOf(3, 4, 5))
+        val count = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(2.2f, 4.5f, 6.8f, 9.2f, 11.5f), intArrayOf(2, 3, 4, 5, 6, 7))
+        val studySec = DifficultyCurves.asymptoticDecayMs(skillLevel, 4800L, 1900L, 5.5f) / 1000f
+        return listOf(
+            ParameterStat("Room", "${size}×$size"),
+            ParameterStat("Landmarks", "$count"),
+            ParameterStat("Study time", "${"%.1f".format(studySec)}s"),
+        )
+    }
 
     @Composable
     override fun CardPreviewGlyph(modifier: Modifier) {

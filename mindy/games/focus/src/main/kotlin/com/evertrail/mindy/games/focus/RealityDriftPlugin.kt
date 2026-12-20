@@ -28,6 +28,7 @@ import com.evertrail.mindy.core.designsystem.MindyPrimaryButton
 import com.evertrail.mindy.core.designsystem.ObsidianCard
 import com.evertrail.mindy.core.neuro.AdaptiveStaircase
 import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.neuro.GameId
 import com.evertrail.mindy.core.neuro.TelemetryCalculator
 import com.evertrail.mindy.core.neuro.TrialEvent
@@ -37,6 +38,7 @@ import com.evertrail.mindy.engine.gamehost.GameController
 import com.evertrail.mindy.engine.gamehost.GameHudState
 import com.evertrail.mindy.engine.gamehost.GameModeOption
 import com.evertrail.mindy.engine.gamehost.GameSummary
+import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -124,9 +126,12 @@ private class RealityDriftController(
         val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - startMs, baselineLatencyMs)
         val errPct = (abs(state.sliderValue - state.refValue) / state.refValue) * 100f
         biasOffsets.add(errPct)
-        val accurate = errPct <= 11f
+        val skill = staircase.effectiveSkillLevel
+        val tolerancePct = DifficultyCurves.asymptoticApproach(skill, start = 16.0f, ceiling = 2.5f, halfLifeLevels = 5.0f)
+        val accurate = errPct <= tolerancePct
         if (accurate) sensory.onHit() else sensory.onError()
-        staircase.recordTrial(accurate)
+        val targetRt = DifficultyCurves.asymptoticDecayMs(skill, startMs = 9000L, floorMs = 3200L, halfLifeLevels = 6.0f)
+        staircase.recordTrial(accurate, reactionTimeMs = rt, targetRtMs = targetRt, weight = 1.25f)
         trials.add(TrialEvent(isCorrect = accurate, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
         uiState.value = state.copy(strippedReveal = true, lastBiasPct = errPct.roundToInt())
         updateHud("Context stripped — bias offset: ${errPct.roundToInt()}%")
@@ -172,6 +177,15 @@ class RealityDriftPlugin @Inject constructor() : BrainGamePlugin {
     override val modes = listOf(
         GameModeOption("bias", "Metacognitive Calibration", "Müller-Lyer, Ebbinghaus & Ponzo strip-away reveals."),
     )
+
+    override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
+        val tol = DifficultyCurves.asymptoticApproach(skillLevel, 16.0f, 2.5f, 5.0f)
+        val pace = DifficultyCurves.asymptoticDecayMs(skillLevel, 9000L, 3200L, 6.0f) / 1000f
+        return listOf(
+            ParameterStat("Tolerance", "±${"%.1f".format(tol)}%"),
+            ParameterStat("Target pace", "${"%.1f".format(pace)}s"),
+        )
+    }
 
     @Composable
     override fun CardPreviewGlyph(modifier: Modifier) {

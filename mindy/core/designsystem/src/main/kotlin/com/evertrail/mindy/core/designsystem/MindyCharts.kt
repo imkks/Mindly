@@ -1051,7 +1051,7 @@ fun SessionStaircaseTraceChart(
                     pathEffect = dash,
                 )
                 val lbl = textMeasurer.measure(
-                    text = "T$t",
+                    text = if (t <= 10) "T$t" else "M$t",
                     style = TextStyle(
                         fontFamily = MindyMonoFont,
                         fontSize = 11.sp,

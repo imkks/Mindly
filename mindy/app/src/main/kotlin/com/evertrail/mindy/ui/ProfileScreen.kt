@@ -63,6 +63,7 @@ import com.evertrail.mindy.core.designsystem.accentColor
 import com.evertrail.mindy.core.neuro.AchievementSpec
 import com.evertrail.mindy.core.neuro.CognitiveCategory
 import com.evertrail.mindy.core.neuro.CognitiveProfileSummary
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.neuro.GameCatalog
 import com.evertrail.mindy.core.neuro.GameId
 
@@ -280,7 +281,7 @@ fun ProfileScreen(
                     HorizontalDivider(color = palette.hairline, thickness = 1.dp)
                     RecordRow(
                         label = "Peak adaptive tier",
-                        value = "T${profile.records.peakAdaptiveTier}",
+                        value = DifficultyCurves.formatTierBadge(profile.records.peakAdaptiveTier),
                         valueColor = palette.textPrimary,
                     )
                     HorizontalDivider(color = palette.hairline, thickness = 1.dp)
@@ -366,7 +367,7 @@ fun ProfileScreen(
                             )
                         }
                         Text(
-                            text = if (m.isCalibrated) "T${m.currentTier} · Calibrated" else "T${m.currentTier} · ${m.calibrationProgress}/5",
+                            text = if (m.isCalibrated) "${DifficultyCurves.formatTierBadge(m.currentTier)} · Calibrated" else "${DifficultyCurves.formatTierBadge(m.currentTier)} · ${m.calibrationProgress}/5",
                             style = TextStyle(
                                 fontFamily = MindyMonoFont,
                                 fontWeight = FontWeight.Normal,

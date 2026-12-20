@@ -27,6 +27,7 @@ import com.evertrail.mindy.core.designsystem.MindyColors
 import com.evertrail.mindy.core.designsystem.ObsidianCard
 import com.evertrail.mindy.core.neuro.AdaptiveStaircase
 import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.neuro.GameId
 import com.evertrail.mindy.core.neuro.TelemetryCalculator
 import com.evertrail.mindy.core.neuro.TrialEvent
@@ -36,6 +37,7 @@ import com.evertrail.mindy.engine.gamehost.GameController
 import com.evertrail.mindy.engine.gamehost.GameHudState
 import com.evertrail.mindy.engine.gamehost.GameModeOption
 import com.evertrail.mindy.engine.gamehost.GameSummary
+import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -96,7 +98,7 @@ private class ColorInterferenceController(
         }
         currentTrial++
         val ink = StroopHue.entries.random()
-        val incongruentChance = (0.60f + staircase.difficultyFactor * 0.25f).coerceIn(0.6f, 0.85f)
+        val incongruentChance = DifficultyCurves.asymptoticApproach(staircase.effectiveSkillLevel, start = 0.40f, ceiling = 0.92f, halfLifeLevels = 5.0f)
         val word = if (Random.nextFloat() < incongruentChance) {
             StroopHue.entries.filter { it != ink }.random()
         } else {
@@ -119,7 +121,8 @@ private class ColorInterferenceController(
         val isIncongruent = state.wordHue != state.inkHue
         val correct = chosen == state.inkHue
         if (correct) sensory.onHit() else sensory.onError()
-        staircase.recordTrial(correct)
+        val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 1550L, floorMs = 520L, halfLifeLevels = 5.5f)
+        staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt)
         trials.add(
             TrialEvent(
                 isCorrect = correct,
@@ -157,6 +160,15 @@ class ColorInterferencePlugin @Inject constructor() : BrainGamePlugin {
     override val modes = listOf(
         GameModeOption("stroop", "Stroop Color-Word", "Measures exact interference penalty (ms) on conflict trials."),
     )
+
+    override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
+        val conflictPct = (DifficultyCurves.asymptoticApproach(skillLevel, 0.40f, 0.92f, 5.0f) * 100f).roundToInt()
+        val pace = DifficultyCurves.asymptoticDecayMs(skillLevel, 1550L, 520L, 5.5f)
+        return listOf(
+            ParameterStat("Conflict rate", "$conflictPct%"),
+            ParameterStat("Target pace", "$pace ms"),
+        )
+    }
 
     @Composable
     override fun CardPreviewGlyph(modifier: Modifier) {

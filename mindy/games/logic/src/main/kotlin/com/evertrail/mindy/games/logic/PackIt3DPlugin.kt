@@ -32,6 +32,7 @@ import com.evertrail.mindy.core.designsystem.MindyGlassButton
 import com.evertrail.mindy.core.designsystem.ObsidianCard
 import com.evertrail.mindy.core.neuro.AdaptiveStaircase
 import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.neuro.GameId
 import com.evertrail.mindy.core.neuro.TelemetryCalculator
 import com.evertrail.mindy.core.neuro.TrialEvent
@@ -41,6 +42,7 @@ import com.evertrail.mindy.engine.gamehost.GameController
 import com.evertrail.mindy.engine.gamehost.GameHudState
 import com.evertrail.mindy.engine.gamehost.GameModeOption
 import com.evertrail.mindy.engine.gamehost.GameSummary
+import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -111,6 +113,7 @@ private class PackIt3DController(
             listOf(0 to 2, 0 to 3, 1 to 3, 2 to 3), // L bottom
         ),
     )
+    private var boardErrors = 0
     private var idx = 0
     private var startMs = 0L
     private val trials = mutableListOf<TrialEvent>()
@@ -138,15 +141,22 @@ private class PackIt3DController(
             finishSession()
             return
         }
+        val skill = staircase.effectiveSkillLevel
         val partition = cleanPartitions[idx]
+        boardErrors = 0
         val pieces = partition.mapIndexed { id, cells ->
             val minC = cells.minOf { it.first }
             val minR = cells.minOf { it.second }
+            val initRot = when {
+                skill < 2.2f -> 0
+                skill < 5.0f -> id % 2
+                else -> (1..3).random()
+            }
             PackPiece(
                 id = id,
                 color = palette[id % palette.size],
                 baseCells = cells.map { (c, r) -> (c - minC) to (r - minR) },
-                rotationSteps = id % 2, // Start slightly rotated for puzzle feel!
+                rotationSteps = initRot,
             )
         }
         startMs = System.currentTimeMillis()
@@ -190,6 +200,7 @@ private class PackIt3DController(
         val targets = relCells.map { (dc, dr) -> (anchorCol + dc) to (anchorRow + dr) }
         val fits = targets.all { (tc, tr) -> tc in 0..3 && tr in 0..3 && state.board[tr * 4 + tc] == -1 }
         if (!fits) {
+            boardErrors++
             sensory.onError()
             uiState.value = state.copy(note = "Doesn't fit there — try rotating!")
             return
@@ -204,8 +215,10 @@ private class PackIt3DController(
 
         if (nextBoard.none { it == -1 }) {
             val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - startMs, baselineLatencyMs)
-            staircase.recordTrial(true)
-            trials.add(TrialEvent(isCorrect = true, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
+            val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 24000L, floorMs = 7500L, halfLifeLevels = 5.5f)
+            val clean = boardErrors <= 2
+            staircase.recordTrial(clean, reactionTimeMs = rt, targetRtMs = targetRt, weight = 1.6f)
+            trials.add(TrialEvent(isCorrect = clean, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
             updateHud("Container packed 100%!")
             scope.launch {
                 delay(900L)
@@ -249,6 +262,19 @@ class PackIt3DPlugin @Inject constructor() : BrainGamePlugin {
     override val modes = listOf(
         GameModeOption("pack", "Guaranteed Tilings", "Exact zero-waste spatial assembly puzzles."),
     )
+
+    override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
+        val rotLabel = when {
+            skillLevel < 2.2f -> "Pre-aligned"
+            skillLevel < 5.0f -> "Partial spin"
+            else -> "Full spin"
+        }
+        val paceSec = DifficultyCurves.asymptoticDecayMs(skillLevel, 24000L, 7500L, 5.5f) / 1000f
+        return listOf(
+            ParameterStat("Piece spin", rotLabel),
+            ParameterStat("Target pace", "${"%.0f".format(paceSec)}s"),
+        )
+    }
 
     @Composable
     override fun CardPreviewGlyph(modifier: Modifier) {

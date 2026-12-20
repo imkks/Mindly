@@ -24,6 +24,7 @@ import com.evertrail.mindy.core.designsystem.MindyColors
 import com.evertrail.mindy.core.designsystem.ObsidianCard
 import com.evertrail.mindy.core.neuro.AdaptiveStaircase
 import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.neuro.GameId
 import com.evertrail.mindy.core.neuro.TrialEvent
 import com.evertrail.mindy.core.sensory.SensoryBridge
@@ -32,6 +33,7 @@ import com.evertrail.mindy.engine.gamehost.GameController
 import com.evertrail.mindy.engine.gamehost.GameHudState
 import com.evertrail.mindy.engine.gamehost.GameModeOption
 import com.evertrail.mindy.engine.gamehost.GameSummary
+import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -109,13 +111,15 @@ private class TargetDriftController(
         if (!isRunning || isPaused) return
         val dt = dtSec.coerceIn(0f, 0.05f)
         elapsed += dt
-        val speed = 0.55f + staircase.difficultyFactor * 0.45f
-        val tx = 0.5f + 0.34f * sin(elapsed * speed * 1.3f)
-        val ty = 0.5f + 0.30f * sin(elapsed * speed * 1.9f + 0.7f)
+        val skill = staircase.effectiveSkillLevel
+        val speed = DifficultyCurves.asymptoticApproach(skill, start = 0.40f, ceiling = 1.35f, halfLifeLevels = 5.5f)
+        val harmonic = if (skill >= 4.0f) 0.06f * sin(elapsed * speed * 3.1f) else 0f
+        val tx = (0.5f + 0.34f * sin(elapsed * speed * 1.3f) + harmonic).coerceIn(0.12f, 0.88f)
+        val ty = (0.5f + 0.30f * sin(elapsed * speed * 1.9f + 0.7f) - harmonic).coerceIn(0.12f, 0.88f)
 
         val fx = uiState.value.fingerX
         val fy = uiState.value.fingerY
-        val radiusNorm = 0.115f
+        val radiusNorm = DifficultyCurves.asymptoticApproach(skill, start = 0.140f, ceiling = 0.080f, halfLifeLevels = 6.0f)
         val onTarget = fx != null && fy != null && hypot(fx - tx, fy - ty) <= radiusNorm
 
         if (onTarget) onTargetSec += dt
@@ -172,6 +176,15 @@ class TargetDriftPlugin @Inject constructor() : BrainGamePlugin {
     override val modes = listOf(
         GameModeOption("pursuit", "Smooth Pursuit", "Continuous pursuit-rotor tracking amidst decoy motion."),
     )
+
+    override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
+        val speed = DifficultyCurves.asymptoticApproach(skillLevel, 0.40f, 1.35f, 5.5f)
+        val zonePct = (DifficultyCurves.asymptoticApproach(skillLevel, 0.140f, 0.080f, 6.0f) * 100f).roundToInt()
+        return listOf(
+            ParameterStat("Orb speed", "${"%.2f".format(speed)}×"),
+            ParameterStat("Capture ring", "$zonePct%"),
+        )
+    }
 
     @Composable
     override fun CardPreviewGlyph(modifier: Modifier) {

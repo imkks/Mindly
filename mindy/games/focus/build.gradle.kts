@@ -8,7 +8,7 @@ plugins {
 
 android {
     namespace = "com.evertrail.mindy.games.focus"
-    compileSdk = 35
+    compileSdk = 36
     defaultConfig { minSdk = 26 }
     buildFeatures { compose = true }
     compileOptions {

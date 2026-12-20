@@ -42,6 +42,7 @@ import com.evertrail.mindy.core.designsystem.MindyColors
 import com.evertrail.mindy.core.designsystem.MindyDisplayFont
 import com.evertrail.mindy.core.neuro.AdaptiveStaircase
 import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.neuro.GameId
 import com.evertrail.mindy.core.neuro.TelemetryCalculator
 import com.evertrail.mindy.core.neuro.TrialEvent
@@ -51,6 +52,7 @@ import com.evertrail.mindy.engine.gamehost.GameController
 import com.evertrail.mindy.engine.gamehost.GameHudState
 import com.evertrail.mindy.engine.gamehost.GameModeOption
 import com.evertrail.mindy.engine.gamehost.GameSummary
+import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -148,21 +150,32 @@ private class RuleSwitchController(
     }
 
     private fun nextTrial(trialNum: Int) {
-        val switchProb = if (modeId == "rapid") 0.55f else 0.42f
-        val activeRule = if (previousRule == null) {
+        val skill = staircase.effectiveSkillLevel
+        val availableRules = if (skill < 2.5f) {
+            listOf(SortRule.SHAPE, SortRule.COLOR)
+        } else {
+            SortRule.entries
+        }
+        val baseSwitchProb = DifficultyCurves.asymptoticApproach(skill, start = 0.25f, ceiling = 0.72f, halfLifeLevels = 5.5f)
+        val switchProb = (if (modeId == "rapid") baseSwitchProb + 0.12f else baseSwitchProb).coerceAtMost(0.82f)
+        val activeRule = if (previousRule == null || previousRule !in availableRules) {
             SortRule.SHAPE
         } else if (Random.nextFloat() < switchProb) {
-            SortRule.entries.filter { it != previousRule }.random()
+            availableRules.filter { it != previousRule }.random()
         } else {
             previousRule!!
         }
         val switched = previousRule != null && activeRule != previousRule
         previousRule = activeRule
 
-        // Construct a stimulus that creates genuine multi-attribute competition when possible
-        val shape = CardShape.entries.random()
-        val hue = CardHue.entries.random()
-        val count = (1..3).random()
+        // Higher tiers increase multi-attribute conflict (avoid congruent cards where shape/color/count agree on one bin)
+        val conflictBias = DifficultyCurves.asymptoticApproach(skill, start = 0.35f, ceiling = 0.92f, halfLifeLevels = 5.0f)
+        var shape = CardShape.entries.random()
+        var hue = CardHue.entries.random()
+        var count = (1..3).random()
+        if (Random.nextFloat() < conflictBias && shape.ordinal == hue.ordinal && hue.ordinal == count - 1) {
+            hue = CardHue.entries[(hue.ordinal + 1) % 3]
+        }
         val stim = SortCard(shape, hue, count, "")
 
         if (switched) sensory.onRuleShift()
@@ -194,7 +207,8 @@ private class RuleSwitchController(
         val rt = (now - trialStartMs - baselineLatencyMs).coerceAtLeast(100L)
 
         if (correct) sensory.onHit() else sensory.onError()
-        staircase.recordTrial(correct)
+        val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 2100L, floorMs = 640L, halfLifeLevels = 5.5f)
+        staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt)
         trials.add(
             TrialEvent(
                 isCorrect = correct,
@@ -269,6 +283,18 @@ class RuleSwitchPlugin @Inject constructor() : BrainGamePlugin {
         GameModeOption("standard", "Cued Rule Switch", "Balanced switch frequency measuring true Switch Cost (ms)."),
         GameModeOption("rapid", "Rapid Switch Sprint", "Frequent rule flips with minimal inter-trial recovery."),
     )
+
+    override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
+        val rules = if (skillLevel < 2.5f) 2 else 3
+        val baseSwitch = DifficultyCurves.asymptoticApproach(skillLevel, 0.25f, 0.72f, 5.5f)
+        val switchPct = ((if (modeId == "rapid") baseSwitch + 0.12f else baseSwitch).coerceAtMost(0.82f) * 100f).roundToInt()
+        val pace = DifficultyCurves.asymptoticDecayMs(skillLevel, 2100L, 640L, 5.5f)
+        return listOf(
+            ParameterStat("Active rules", "$rules"),
+            ParameterStat("Switch rate", "$switchPct%"),
+            ParameterStat("Target pace", "$pace ms"),
+        )
+    }
 
     @Composable
     override fun CardPreviewGlyph(modifier: Modifier) {

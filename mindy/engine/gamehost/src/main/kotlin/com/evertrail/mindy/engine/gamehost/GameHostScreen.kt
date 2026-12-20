@@ -45,6 +45,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -78,6 +79,7 @@ import com.evertrail.mindy.core.designsystem.VerticalStatDivider
 import com.evertrail.mindy.core.designsystem.ZpdEquilibriumGauge
 import com.evertrail.mindy.core.designsystem.accentColor
 import com.evertrail.mindy.core.neuro.AdaptiveStaircase
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.neuro.GameCatalog
 import com.evertrail.mindy.core.neuro.StrategyCardCatalog
 import com.evertrail.mindy.core.neuro.TelemetryCalculator
@@ -100,6 +102,10 @@ fun GameHostScreen(
     onBack: () -> Unit,
     ritualStepLabel: String? = null,
     onNextInRitual: (() -> Unit)? = null,
+    initialSkillLevel: Float = initialTier.toFloat(),
+    savedSkillBeforeDecay: Float = initialSkillLevel,
+    sessionsPlayed: Int = 0,
+    initialCustomStateFloat: Float? = null,
 ) {
     val palette = LocalMindyPalette.current
     val domainAccent = plugin.category.accentColor(palette)
@@ -109,6 +115,9 @@ fun GameHostScreen(
     }
     var runKey by remember(plugin.id) { mutableIntStateOf(0) }
     var currentStartTier by remember(plugin.id) { mutableIntStateOf(initialTier) }
+    var currentStartSkill by remember(plugin.id) { mutableFloatStateOf(initialSkillLevel.coerceAtLeast(1.0f)) }
+    var currentSessionsPlayed by remember(plugin.id) { mutableIntStateOf(sessionsPlayed) }
+    var currentCustomState by remember(plugin.id) { mutableStateOf(initialCustomStateFloat) }
     var phase by remember(plugin.id) { mutableStateOf(HostPhase.BRIEFING) }
     var countdown by remember(plugin.id, runKey) { mutableIntStateOf(3) }
     var savedSummary by remember(plugin.id, runKey) { mutableStateOf<GameSummary?>(null) }
@@ -116,16 +125,23 @@ fun GameHostScreen(
     var soundMuted by remember { mutableStateOf(sensory.audio.isMuted) }
     var hapticsOn by remember { mutableStateOf(sensory.haptics.isEnabled) }
 
-    val controller = remember(plugin.id, selectedModeId, runKey) {
-        val staircase = AdaptiveStaircase(initialTier = currentStartTier)
-        plugin.createController(
+    val sessionBundle = remember(plugin.id, selectedModeId, runKey) {
+        val staircase = AdaptiveStaircase.continuous(
+            initialSkill = currentStartSkill,
+            sessionsPlayed = currentSessionsPlayed,
+            customStateFloat = currentCustomState,
+        )
+        val ctrl = plugin.createController(
             modeId = selectedModeId,
-            initialTier = currentStartTier,
+            initialTier = staircase.currentTier,
             staircase = staircase,
             sensory = sensory,
             baselineLatencyMs = baselineLatencyMs,
         )
+        staircase to ctrl
     }
+    val staircase = sessionBundle.first
+    val controller = sessionBundle.second
 
     val hudState by controller.hudState.collectAsState()
     val summary by controller.summary.collectAsState()
@@ -174,9 +190,14 @@ fun GameHostScreen(
         val result = summary
         if (result != null && !didPersist) {
             didPersist = true
-            savedSummary = result
-            val strategy = StrategyCardCatalog.cardFor(result.gameId, result.accuracy)
-            onSessionFinished(result, strategy)
+            val enriched = result.copy(
+                endTier = staircase.currentTier,
+                endSkillLevel = staircase.skillLevel,
+                customStateFloat = result.customStateFloat ?: staircase.customStateFloat,
+            )
+            savedSummary = enriched
+            val strategy = StrategyCardCatalog.cardFor(enriched.gameId, enriched.accuracy)
+            onSessionFinished(enriched, strategy)
             phase = HostPhase.SUMMARY
         }
     }
@@ -209,6 +230,8 @@ fun GameHostScreen(
                             domainAccent = domainAccent,
                             selectedModeId = selectedModeId,
                             initialTier = currentStartTier,
+                            initialSkillLevel = currentStartSkill,
+                            savedSkillBeforeDecay = if (runKey == 0) savedSkillBeforeDecay else currentStartSkill,
                             onModeSelected = { selectedModeId = it },
                             onStart = { phase = HostPhase.COUNTDOWN },
                             onBack = onBack,
@@ -277,7 +300,7 @@ fun GameHostScreen(
                                         )
                                         Spacer(Modifier.size(8.dp))
                                         Text(
-                                            text = "T${hudState.currentTier}",
+                                            text = DifficultyCurves.formatTierBadge(hudState.currentTier),
                                             style = TextStyle(
                                                 fontFamily = MindyMonoFont,
                                                 fontWeight = FontWeight.Normal,
@@ -390,7 +413,9 @@ fun GameHostScreen(
                             SummaryView(
                                 plugin = plugin,
                                 domainAccent = domainAccent,
+                                selectedModeId = selectedModeId,
                                 startTier = currentStartTier,
+                                startSkillLevel = currentStartSkill,
                                 summary = result,
                                 strategyCard = StrategyCardCatalog.cardFor(result.gameId, result.accuracy),
                                 isAudioMuted = soundMuted,
@@ -400,6 +425,9 @@ fun GameHostScreen(
                                 },
                                 onPlayAgain = {
                                     currentStartTier = result.endTier
+                                    currentStartSkill = result.endSkillLevel
+                                    currentSessionsPlayed++
+                                    currentCustomState = result.customStateFloat
                                     runKey++
                                     phase = HostPhase.COUNTDOWN
                                 },
@@ -640,12 +668,18 @@ private fun BriefingView(
     domainAccent: Color,
     selectedModeId: String,
     initialTier: Int,
+    initialSkillLevel: Float,
+    savedSkillBeforeDecay: Float,
     onModeSelected: (String) -> Unit,
     onStart: () -> Unit,
     onBack: () -> Unit,
 ) {
     val palette = LocalMindyPalette.current
     val spec = remember(plugin.id) { GameCatalog.get(plugin.id) }
+    val liveParams = remember(plugin.id, selectedModeId, initialSkillLevel) {
+        plugin.describeParameters(initialSkillLevel, selectedModeId)
+    }
+    val wasEased = savedSkillBeforeDecay > initialSkillLevel + 0.05f
 
     Column(
         modifier = Modifier
@@ -667,7 +701,7 @@ private fun BriefingView(
                 )
             }
             Text(
-                text = "Tier $initialTier",
+                text = DifficultyCurves.formatTierLong(initialTier),
                 style = TextStyle(
                     fontFamily = MindyMonoFont,
                     fontWeight = FontWeight.Normal,
@@ -747,33 +781,127 @@ private fun BriefingView(
                     textAlign = TextAlign.Center,
                 )
                 Spacer(Modifier.height(4.dp))
-                // 10-tick tier mastery scale
+                // Continuous tier & mastery scale
+                val isMastery = initialTier > 10
+                val filledCount = initialTier.coerceAtMost(10)
+                val tierFrac = (initialSkillLevel - kotlin.math.floor(initialSkillLevel)).coerceIn(0f, 1f)
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(3.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     repeat(10) { idx ->
+                        val isCurrentPartial = !isMastery && idx == filledCount - 1 && tierFrac > 0.05f
                         Box(
                             modifier = Modifier
                                 .size(width = 12.dp, height = 4.dp)
                                 .clip(RoundedCornerShape(2.dp))
                                 .background(
-                                    if (idx < initialTier) domainAccent else palette.surfaceElevated,
+                                    when {
+                                        idx < filledCount - 1 || isMastery -> domainAccent
+                                        idx == filledCount - 1 -> domainAccent.copy(alpha = if (isCurrentPartial) 0.85f else 0.7f)
+                                        else -> palette.surfaceElevated
+                                    },
                                 ),
                         )
                     }
                 }
                 Text(
-                    text = "Tier $initialTier / 10",
+                    text = if (isMastery) {
+                        "Mastery $initialTier · Lvl ${DifficultyCurves.formatSkill(initialSkillLevel)} (Endless)"
+                    } else {
+                        "Tier $initialTier / 10 · Lvl ${DifficultyCurves.formatSkill(initialSkillLevel)}"
+                    },
                     style = TextStyle(
                         fontFamily = MindyMonoFont,
                         fontWeight = FontWeight.Normal,
                         fontSize = 11.sp,
                         lineHeight = 14.sp,
                         fontFeatureSettings = "tnum",
-                        color = palette.textMuted,
+                        color = if (isMastery) domainAccent else palette.textMuted,
                     ),
                 )
+                if (wasEased) {
+                    Text(
+                        text = "Welcome back · warmed down ${DifficultyCurves.formatSkill(savedSkillBeforeDecay)} → ${DifficultyCurves.formatSkill(initialSkillLevel)}",
+                        style = TextStyle(
+                            fontFamily = MindyBodyFont,
+                            fontWeight = FontWeight.Normal,
+                            fontSize = 11.sp,
+                            lineHeight = 14.sp,
+                            color = palette.textSecondary,
+                        ),
+                    )
+                }
+            }
+
+            // Live Adaptive Parameters Card
+            if (liveParams.isNotEmpty()) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = palette.surfaceCard,
+                    border = BorderStroke(1.dp, palette.hairline),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "Active challenge parameters",
+                            style = TextStyle(
+                                fontFamily = MindyBodyFont,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp,
+                                color = palette.textMuted,
+                            ),
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            liveParams.take(3).forEach { param ->
+                                Surface(
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = palette.surfaceElevated,
+                                    border = BorderStroke(1.dp, palette.hairline),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Text(
+                                            text = param.value,
+                                            style = TextStyle(
+                                                fontFamily = MindyMonoFont,
+                                                fontWeight = FontWeight.Medium,
+                                                fontSize = 13.sp,
+                                                lineHeight = 16.sp,
+                                                fontFeatureSettings = "tnum",
+                                                color = domainAccent,
+                                            ),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = param.label,
+                                            style = TextStyle(
+                                                fontFamily = MindyBodyFont,
+                                                fontWeight = FontWeight.Normal,
+                                                fontSize = 11.sp,
+                                                lineHeight = 14.sp,
+                                                color = palette.textSecondary,
+                                            ),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             // How to play + Real-world transfer Card
@@ -934,7 +1062,9 @@ private fun BriefingView(
 private fun SummaryView(
     plugin: BrainGamePlugin,
     domainAccent: Color,
+    selectedModeId: String,
     startTier: Int,
+    startSkillLevel: Float,
     summary: GameSummary,
     strategyCard: String,
     isAudioMuted: Boolean,
@@ -946,6 +1076,13 @@ private fun SummaryView(
 ) {
     val palette = LocalMindyPalette.current
     val leveledUp = summary.endTier > startTier
+    val skillDelta = summary.endSkillLevel - startSkillLevel
+    val startParams = remember(plugin.id, selectedModeId, startSkillLevel) {
+        plugin.describeParameters(startSkillLevel, selectedModeId)
+    }
+    val endParams = remember(plugin.id, selectedModeId, summary.endSkillLevel) {
+        plugin.describeParameters(summary.endSkillLevel, selectedModeId)
+    }
     val accPct = (summary.accuracy * 100f).roundToInt()
     val outcomeLabel = when {
         accPct in 78..88 -> "Inside target learning zone (78–82%)"
@@ -1027,7 +1164,7 @@ private fun SummaryView(
                     CategoryBadge(label = plugin.category.displayName, accentColor = domainAccent)
                     if (leveledUp) {
                         Text(
-                            text = "Tier up · T$startTier → T${summary.endTier}",
+                            text = "Tier up · ${DifficultyCurves.formatTierBadge(startTier)} → ${DifficultyCurves.formatTierBadge(summary.endTier)}",
                             style = TextStyle(
                                 fontFamily = MindyMonoFont,
                                 fontWeight = FontWeight.Normal,
@@ -1035,6 +1172,19 @@ private fun SummaryView(
                                 lineHeight = 16.sp,
                                 fontFeatureSettings = "tnum",
                                 color = palette.positive,
+                            ),
+                        )
+                    } else if (kotlin.math.abs(skillDelta) >= 0.05f) {
+                        val deltaStr = String.format(java.util.Locale.US, "%+.1f", skillDelta)
+                        Text(
+                            text = "Lvl ${DifficultyCurves.formatSkill(startSkillLevel)} → ${DifficultyCurves.formatSkill(summary.endSkillLevel)} ($deltaStr)",
+                            style = TextStyle(
+                                fontFamily = MindyMonoFont,
+                                fontWeight = FontWeight.Normal,
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp,
+                                fontFeatureSettings = "tnum",
+                                color = if (skillDelta > 0f) palette.positive else palette.textSecondary,
                             ),
                         )
                     }
@@ -1126,8 +1276,8 @@ private fun SummaryView(
                     VerticalStatDivider()
                     Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
                         MetricCol(
-                            label = "End tier",
-                            value = "T${summary.endTier}",
+                            label = "End level",
+                            value = "${DifficultyCurves.formatTierBadge(summary.endTier)} · ${DifficultyCurves.formatSkill(summary.endSkillLevel)}",
                             color = domainAccent,
                         )
                     }
@@ -1220,6 +1370,69 @@ private fun SummaryView(
                             trials = summary.trials,
                             accentColor = domainAccent,
                         )
+                    }
+                }
+            }
+
+            if (endParams.isNotEmpty()) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = palette.surfaceCard,
+                    border = BorderStroke(1.dp, palette.hairline),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "Parameters adapted for next session",
+                            style = TextStyle(
+                                fontFamily = MindyBodyFont,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp,
+                                color = palette.textMuted,
+                            ),
+                        )
+                        endParams.forEachIndexed { idx, endP ->
+                            val startVal = startParams.getOrNull(idx)?.value
+                            val changed = startVal != null && startVal != endP.value
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = endP.label,
+                                    style = TextStyle(
+                                        fontFamily = MindyBodyFont,
+                                        fontWeight = FontWeight.Normal,
+                                        fontSize = 13.sp,
+                                        lineHeight = 18.sp,
+                                        color = palette.textSecondary,
+                                    ),
+                                )
+                                Text(
+                                    text = if (changed) "$startVal → ${endP.value}" else endP.value,
+                                    style = TextStyle(
+                                        fontFamily = MindyMonoFont,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 13.sp,
+                                        lineHeight = 18.sp,
+                                        fontFeatureSettings = "tnum",
+                                        color = when {
+                                            changed && skillDelta > 0f -> palette.positive
+                                            changed && skillDelta < 0f -> palette.accent
+                                            else -> palette.textPrimary
+                                        },
+                                    ),
+                                )
+                            }
+                            if (idx < endParams.lastIndex) {
+                                HorizontalDivider(color = palette.hairline)
+                            }
+                        }
                     }
                 }
             }

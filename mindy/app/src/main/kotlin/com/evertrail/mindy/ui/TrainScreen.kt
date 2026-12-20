@@ -52,6 +52,7 @@ import com.evertrail.mindy.core.designsystem.MindyDisplayFont
 import com.evertrail.mindy.core.designsystem.MindyMonoFont
 import com.evertrail.mindy.core.designsystem.accentColor
 import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.neuro.GameCatalog
 import com.evertrail.mindy.core.neuro.GameId
 import com.evertrail.mindy.core.neuro.GameSpec
@@ -484,14 +485,14 @@ private fun GameLibraryRow(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
-                    text = "T$tier",
+                    text = DifficultyCurves.formatTierBadge(tier),
                     style = TextStyle(
                         fontFamily = MindyMonoFont,
-                        fontWeight = FontWeight.Normal,
+                        fontWeight = if (tier > 10) FontWeight.Medium else FontWeight.Normal,
                         fontSize = 12.sp,
                         lineHeight = 14.sp,
                         fontFeatureSettings = "tnum",
-                        color = palette.textMuted,
+                        color = if (tier > 10) accent else palette.textMuted,
                     ),
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {

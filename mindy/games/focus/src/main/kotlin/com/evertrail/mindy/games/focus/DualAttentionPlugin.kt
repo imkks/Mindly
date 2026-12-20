@@ -24,6 +24,7 @@ import com.evertrail.mindy.core.designsystem.MindyColors
 import com.evertrail.mindy.core.designsystem.ObsidianCard
 import com.evertrail.mindy.core.neuro.AdaptiveStaircase
 import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.neuro.GameId
 import com.evertrail.mindy.core.neuro.TelemetryCalculator
 import com.evertrail.mindy.core.neuro.TrialEvent
@@ -33,6 +34,7 @@ import com.evertrail.mindy.engine.gamehost.GameController
 import com.evertrail.mindy.engine.gamehost.GameHudState
 import com.evertrail.mindy.engine.gamehost.GameModeOption
 import com.evertrail.mindy.engine.gamehost.GameSummary
+import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -133,9 +135,11 @@ private class DualAttentionController(
         }
         currentRound++
 
-        val targetCount = (2 + (staircase.currentTier / 2)).coerceIn(2, 5)
-        val totalOrbs = (targetCount + 5 + staircase.currentTier / 3).coerceIn(7, 12)
-        val speed = 0.14f + staircase.difficultyFactor * 0.12f
+        val skill = staircase.effectiveSkillLevel
+        val targetCount = DifficultyCurves.bandedInt(skill, floatArrayOf(3.0f, 6.0f, 9.0f), intArrayOf(2, 3, 4, 5))
+        val distractors = DifficultyCurves.bandedInt(skill, floatArrayOf(2.0f, 4.0f, 6.0f, 8.0f, 10.5f), intArrayOf(3, 4, 5, 6, 7, 8))
+        val totalOrbs = (targetCount + distractors).coerceIn(5, 13)
+        val speed = DifficultyCurves.asymptoticApproach(skill, start = 0.09f, ceiling = 0.36f, halfLifeLevels = 5.5f)
 
         val positions = mutableListOf<Pair<Float, Float>>()
         val orbs = (0 until totalOrbs).map { id ->
@@ -159,8 +163,9 @@ private class DualAttentionController(
             )
         }
 
-        val eclipses = if (modeId == "eclipse") {
-            listOf(EclipseZone(x = 0.50f, y = 0.50f, radius = 0.13f + staircase.difficultyFactor * 0.04f))
+        val eclipses = if (modeId == "eclipse" && skill >= 2.5f) {
+            val radius = DifficultyCurves.asymptoticApproach(skill, start = 0.10f, ceiling = 0.20f, halfLifeLevels = 6.0f)
+            listOf(EclipseZone(x = 0.50f, y = 0.50f, radius = radius))
         } else {
             emptyList()
         }
@@ -179,7 +184,8 @@ private class DualAttentionController(
             delay(2000L)
             uiState.value = uiState.value.copy(phase = MotPhase.TRACK)
             updateHud(if (eclipses.isNotEmpty()) "Track through the Eclipse Zone" else "Track the target orbs")
-            delay(4800L + staircase.currentTier * 220L)
+            val trackMs = DifficultyCurves.lerpLong(skill, atL1 = 3800L, atL10 = 6800L)
+            delay(trackMs)
             selectStartMs = System.currentTimeMillis()
             uiState.value = uiState.value.copy(phase = MotPhase.SELECT)
             updateHud("Tap all $targetCount original targets")
@@ -239,7 +245,7 @@ private class DualAttentionController(
             } else {
                 sensory.onError()
             }
-            staircase.recordTrial(perfect)
+            staircase.recordTrial(perfect, weight = 1.4f)
             trials.add(
                 TrialEvent(
                     isCorrect = perfect,
@@ -292,6 +298,17 @@ class DualAttentionPlugin @Inject constructor() : BrainGamePlugin {
         GameModeOption("eclipse", "Eclipse MOT", "Orbs vanish briefly inside the central Eclipse Zone."),
         GameModeOption("classic", "Classic MOT", "Unoccluded Multiple Object Tracking."),
     )
+
+    override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
+        val targets = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(3.0f, 6.0f, 9.0f), intArrayOf(2, 3, 4, 5))
+        val distractors = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(2.0f, 4.0f, 6.0f, 8.0f, 10.5f), intArrayOf(3, 4, 5, 6, 7, 8))
+        val speed = DifficultyCurves.asymptoticApproach(skillLevel, 0.09f, 0.36f, 5.5f)
+        return listOf(
+            ParameterStat("Targets", "$targets / ${(targets + distractors).coerceIn(5, 13)}"),
+            ParameterStat("Orb speed", "${"%.2f".format(speed)}×"),
+            ParameterStat("Eclipse", if (modeId == "eclipse" && skillLevel >= 2.5f) "Active" else "Off"),
+        )
+    }
 
     @Composable
     override fun CardPreviewGlyph(modifier: Modifier) {

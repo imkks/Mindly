@@ -32,6 +32,7 @@ import com.evertrail.mindy.core.designsystem.LocalMindyPalette
 import com.evertrail.mindy.core.designsystem.MindyFloatingDock
 import com.evertrail.mindy.core.designsystem.MindyMotion
 import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.neuro.GameId
 import com.evertrail.mindy.engine.gamehost.GameHostScreen
 
@@ -59,6 +60,7 @@ fun MindyRootScreen(
     val prefs by viewModel.preferences.collectAsState()
     val themeMode by viewModel.themeMode.collectAsState()
     val savedTiers by viewModel.savedTiers.collectAsState()
+    val savedProgress by viewModel.savedProgress.collectAsState()
     val biomarkers by viewModel.biomarkers.collectAsState()
     val recentSessions by viewModel.recentSessions.collectAsState()
     val activeThread by viewModel.activeMemoryThread.collectAsState()
@@ -84,9 +86,23 @@ fun MindyRootScreen(
             null
         }
         BackHandler { clearGameAndQueue() }
+        val progressEntity = savedProgress[playingPlugin.id]
+        val rawSavedSkill = progressEntity?.skillLevel ?: (savedTiers[playingPlugin.id] ?: 1).toFloat()
+        val effectiveStartSkill = if (progressEntity != null) {
+            DifficultyCurves.computeInactivityDecay(
+                savedSkill = rawSavedSkill,
+                lastUpdatedMs = progressEntity.updatedAtMs,
+            )
+        } else {
+            rawSavedSkill
+        }
         GameHostScreen(
             plugin = playingPlugin,
-            initialTier = savedTiers[playingPlugin.id] ?: 1,
+            initialTier = DifficultyCurves.tierFor(effectiveStartSkill),
+            initialSkillLevel = effectiveStartSkill,
+            savedSkillBeforeDecay = rawSavedSkill,
+            sessionsPlayed = progressEntity?.sessionsPlayed ?: 0,
+            initialCustomStateFloat = progressEntity?.customStateFloat,
             sensory = viewModel.sensory,
             baselineLatencyMs = baselineLatency,
             onSessionFinished = { summary, strategy ->

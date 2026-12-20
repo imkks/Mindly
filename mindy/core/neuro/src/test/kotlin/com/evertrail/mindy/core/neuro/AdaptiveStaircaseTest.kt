@@ -61,4 +61,44 @@ class AdaptiveStaircaseTest {
         assertEquals(15, GameCatalog.waveOneGames().size)
         assertEquals(5, GameCatalog.coreStarterGames().size)
     }
+
+    @Test
+    fun continuousStaircaseClimbsSmoothlyAndAppliesWarmup() {
+        val staircase = AdaptiveStaircase.continuous(initialSkill = 4.0f, sessionsPlayed = 3, warmupTrials = 2)
+        // Trial 0 warmup is -0.50 -> 3.5f
+        assertEquals(3.5f, staircase.effectiveSkillLevel, 0.01f)
+        staircase.recordTrial(true)
+        // Trial 1 warmup is -0.25 -> (4.06 - 0.25) = 3.81f
+        assertTrue(staircase.effectiveSkillLevel < staircase.skillLevel)
+        staircase.recordTrial(true)
+        // Trial 2+ warmup is complete
+        assertEquals(staircase.skillLevel, staircase.effectiveSkillLevel, 0.001f)
+    }
+
+    @Test
+    fun continuousStaircaseHoldsEquilibriumNear80PercentAccuracy() {
+        val staircase = AdaptiveStaircase.continuous(initialSkill = 5.0f, sessionsPlayed = 5)
+        // 4 correct + 1 incorrect repeated 4 times = 80% accuracy
+        repeat(4) {
+            repeat(4) { staircase.recordTrial(true) }
+            staircase.recordTrial(false)
+        }
+        assertTrue(
+            "Expected skillLevel near 5.0 at 80% accuracy, was ${staircase.skillLevel}",
+            staircase.skillLevel in 4.5f..5.5f,
+        )
+    }
+
+    @Test
+    fun continuousStaircaseGatesSlowResponsesAndSupportsMasteryPastTen() {
+        val fast = AdaptiveStaircase.continuous(initialSkill = 10.5f, sessionsPlayed = 10)
+        val slow = AdaptiveStaircase.continuous(initialSkill = 10.5f, sessionsPlayed = 10)
+        repeat(9) {
+            fast.recordTrial(isCorrect = true, reactionTimeMs = 400L, targetRtMs = 700L)
+            slow.recordTrial(isCorrect = true, reactionTimeMs = 1800L, targetRtMs = 700L)
+        }
+        assertTrue("Fast responses should climb further than slow ones", fast.skillLevel > slow.skillLevel)
+        assertTrue("Should advance into Mastery 11+", fast.currentTier >= 11)
+        assertTrue("Mastery level should be >= 1", fast.masteryLevel >= 1)
+    }
 }

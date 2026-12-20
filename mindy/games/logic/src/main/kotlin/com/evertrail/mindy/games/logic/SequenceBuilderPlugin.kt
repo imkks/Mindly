@@ -38,6 +38,7 @@ import com.evertrail.mindy.core.designsystem.MindyColors
 import com.evertrail.mindy.core.designsystem.MindyDisplayFont
 import com.evertrail.mindy.core.neuro.AdaptiveStaircase
 import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.neuro.GameId
 import com.evertrail.mindy.core.neuro.TelemetryCalculator
 import com.evertrail.mindy.core.neuro.TrialEvent
@@ -47,6 +48,7 @@ import com.evertrail.mindy.engine.gamehost.GameController
 import com.evertrail.mindy.engine.gamehost.GameHudState
 import com.evertrail.mindy.engine.gamehost.GameModeOption
 import com.evertrail.mindy.engine.gamehost.GameSummary
+import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -128,12 +130,14 @@ private class SequenceBuilderController(
     }
 
     private fun nextPuzzle(idx: Int) {
+        val skill = staircase.effectiveSkillLevel
         val tier = staircase.currentTier
         val allowDual = modeId != "numeric"
         val family = when {
-            !allowDual -> if (tier >= 4 && Random.nextBoolean()) 1 else 0
-            tier <= 1 -> Random.nextInt(2)
-            tier <= 3 -> Random.nextInt(3)
+            !allowDual -> if (skill >= 3.2f && Random.nextBoolean()) 1 else 0
+            skill < 2.2f -> 0
+            skill < 4.5f -> Random.nextInt(2)
+            skill < 7.0f -> Random.nextInt(3)
             else -> Random.nextInt(4)
         }
 
@@ -231,7 +235,8 @@ private class SequenceBuilderController(
         val rt = (now - puzzleStartMs - baselineLatencyMs).coerceAtLeast(150L)
 
         if (correct) sensory.onHit() else sensory.onError()
-        staircase.recordTrial(correct)
+        val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 7800L, floorMs = 2300L, halfLifeLevels = 5.5f)
+        staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt)
         trials.add(
             TrialEvent(
                 isCorrect = correct,
@@ -299,6 +304,19 @@ class SequenceBuilderPlugin @Inject constructor() : BrainGamePlugin {
         GameModeOption("standard", "Dual-Rule Progression", "Simultaneous numeric growth + vector rotation cues."),
         GameModeOption("numeric", "Numeric Series", "Pure arithmetic, geometric, and recursive sequences."),
     )
+
+    override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
+        val ruleFamilies = if (modeId == "numeric") {
+            if (skillLevel >= 3.2f) 2 else 1
+        } else {
+            DifficultyCurves.bandedInt(skillLevel, floatArrayOf(2.2f, 4.5f, 7.0f), intArrayOf(1, 2, 3, 4))
+        }
+        val paceSec = DifficultyCurves.asymptoticDecayMs(skillLevel, 7800L, 2300L, 5.5f) / 1000f
+        return listOf(
+            ParameterStat("Rule depth", "$ruleFamilies / 4"),
+            ParameterStat("Target pace", "${"%.1f".format(paceSec)}s"),
+        )
+    }
 
     @Composable
     override fun CardPreviewGlyph(modifier: Modifier) {

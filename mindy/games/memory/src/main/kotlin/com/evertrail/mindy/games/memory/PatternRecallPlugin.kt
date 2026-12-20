@@ -34,6 +34,7 @@ import com.evertrail.mindy.core.designsystem.MindyColors
 import com.evertrail.mindy.core.designsystem.ObsidianCard
 import com.evertrail.mindy.core.neuro.AdaptiveStaircase
 import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.neuro.GameId
 import com.evertrail.mindy.core.neuro.TelemetryCalculator
 import com.evertrail.mindy.core.neuro.TrialEvent
@@ -43,6 +44,7 @@ import com.evertrail.mindy.engine.gamehost.GameController
 import com.evertrail.mindy.engine.gamehost.GameHudState
 import com.evertrail.mindy.engine.gamehost.GameModeOption
 import com.evertrail.mindy.engine.gamehost.GameSummary
+import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -122,7 +124,11 @@ private class PatternRecallController(
             return
         }
         currentRound++
-        val span = (3 + (staircase.currentTier + 1) / 2).coerceIn(3, 8)
+        val skill = staircase.effectiveSkillLevel
+        val span = DifficultyCurves.bandedInt(skill, floatArrayOf(2.2f, 3.8f, 5.4f, 7.0f, 8.6f, 10.2f, 12.0f), intArrayOf(3, 4, 5, 6, 7, 8, 9, 10))
+        val flashMs = DifficultyCurves.asymptoticDecayMs(skill, startMs = 560L, floorMs = 210L, halfLifeLevels = 5.5f)
+        val blockEncodeMs = DifficultyCurves.asymptoticDecayMs(skill, startMs = 1750L, floorMs = 680L, halfLifeLevels = 5.5f)
+        val delayMs = DifficultyCurves.lerpLong(skill, atL1 = 700L, atL10 = 1500L)
         sequence = (0 until 16).shuffled().take(span)
 
         uiState.value = PatternUiState(
@@ -139,17 +145,17 @@ private class PatternRecallController(
                 for ((idx, tile) in sequence.withIndex()) {
                     sensory.onTone(idx % 10)
                     uiState.value = uiState.value.copy(activeLitCell = tile)
-                    delay(460L)
+                    delay(flashMs)
                     uiState.value = uiState.value.copy(activeLitCell = null)
-                    delay(170L)
+                    delay((flashMs * 0.35f).toLong().coerceAtLeast(80L))
                 }
             } else {
                 sensory.onTone(5)
-                delay(1400L)
+                delay(blockEncodeMs)
             }
             uiState.value = uiState.value.copy(phase = PatternPhase.DELAY, activeLitCell = null)
             updateHud("Hold it in memory…")
-            delay(900L)
+            delay(delayMs)
             inputStartMs = System.currentTimeMillis()
             uiState.value = uiState.value.copy(phase = PatternPhase.INPUT)
             updateHud(if (isSequence) "Tap the tiles in exact order" else "Tap all $span tiles")
@@ -179,7 +185,7 @@ private class PatternRecallController(
             } else {
                 sensory.onError()
             }
-            staircase.recordTrial(correct)
+            staircase.recordTrial(correct, weight = 1.3f)
             trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
             uiState.value = uiState.value.copy(phase = PatternPhase.FEEDBACK, userInput = nextInput, lastCorrect = correct)
             updateHud(if (correct) "Exact pattern!" else "Mismatch — try rehearsing the shape")
@@ -223,9 +229,24 @@ class PatternRecallPlugin @Inject constructor() : BrainGamePlugin {
     override val instructionSummary =
         "Watch glowing amber tiles light up across the 4×4 grid, hold the layout across the brief blank delay, then reproduce it accurately."
     override val modes = listOf(
-        GameModeOption("corsi", "Corsi Sequence", "Reproduce the exact tap order after a 0.9 s retention delay."),
+        GameModeOption("corsi", "Corsi Sequence", "Reproduce the exact tap order after a retention delay."),
         GameModeOption("spatial_block", "Visual Pattern", "Reproduce the simultaneous glowing tile layout."),
     )
+
+    override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
+        val span = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(2.2f, 3.8f, 5.4f, 7.0f, 8.6f, 10.2f, 12.0f), intArrayOf(3, 4, 5, 6, 7, 8, 9, 10))
+        val holdMs = DifficultyCurves.lerpLong(skillLevel, 700L, 1500L)
+        val cueMs = if (modeId == "spatial_block") {
+            DifficultyCurves.asymptoticDecayMs(skillLevel, 1750L, 680L, 5.5f)
+        } else {
+            DifficultyCurves.asymptoticDecayMs(skillLevel, 560L, 210L, 5.5f)
+        }
+        return listOf(
+            ParameterStat("Span", "$span tiles"),
+            ParameterStat("Cue time", "$cueMs ms"),
+            ParameterStat("Hold delay", "${"%.1f".format(holdMs / 1000f)}s"),
+        )
+    }
 
     @Composable
     override fun CardPreviewGlyph(modifier: Modifier) {

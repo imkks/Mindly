@@ -172,10 +172,11 @@ object DomainProfileCalculator {
             val score = if (count == 0) {
                 null
             } else {
-                val tierComponent = ((activeTier - 1).coerceIn(0, 7) / 7f) * 58f
-                val accComponent = ((avgAcc ?: 0) / 100f) * 30f
+                val baseTierComponent = ((activeTier - 1).coerceIn(0, 9) / 9f) * 54f
+                val masteryBonus = ((activeTier - 10).coerceAtLeast(0).coerceAtMost(5) / 5f) * 6f
+                val accComponent = ((avgAcc ?: 0) / 100f) * 28f
                 val volumeComponent = (count.coerceAtMost(BASELINE_SESSIONS_REQUIRED) / BASELINE_SESSIONS_REQUIRED.toFloat()) * 12f
-                (tierComponent + accComponent + volumeComponent).roundToInt().coerceIn(10, 100)
+                (baseTierComponent + masteryBonus + accComponent + volumeComponent).roundToInt().coerceIn(10, 100)
             }
 
             val recommendedGame = if (catSessions.isEmpty()) {

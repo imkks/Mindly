@@ -34,6 +34,7 @@ import com.evertrail.mindy.core.designsystem.MindyColors
 import com.evertrail.mindy.core.designsystem.ObsidianCard
 import com.evertrail.mindy.core.neuro.AdaptiveStaircase
 import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.neuro.GameId
 import com.evertrail.mindy.core.neuro.TelemetryCalculator
 import com.evertrail.mindy.core.neuro.TrialEvent
@@ -43,6 +44,7 @@ import com.evertrail.mindy.engine.gamehost.GameController
 import com.evertrail.mindy.engine.gamehost.GameHudState
 import com.evertrail.mindy.engine.gamehost.GameModeOption
 import com.evertrail.mindy.engine.gamehost.GameSummary
+import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -79,7 +81,7 @@ private class BlinkCatchController(
     private val totalTrials = 16
     private var currentTrial = 0
     private var isMatch = true
-    private var bestExposureMs = 180L
+    private var bestExposureMs = 360L
     private var answerStartMs = 0L
     private var isPaused = false
     private var job: Job? = null
@@ -96,7 +98,7 @@ private class BlinkCatchController(
     override fun start() {
         currentTrial = 0
         trials.clear()
-        bestExposureMs = 180L
+        bestExposureMs = 360L
         nextTrial()
     }
 
@@ -123,8 +125,9 @@ private class BlinkCatchController(
             return
         }
         currentTrial++
-        val exposure = (180L - (staircase.currentTier - 1) * 16L).coerceIn(50L, 180L)
-        val count = (4 + staircase.currentTier / 4).coerceIn(4, 5)
+        val skill = staircase.effectiveSkillLevel
+        val exposure = DifficultyCurves.asymptoticDecayMs(skill, startMs = 360L, floorMs = 40L, halfLifeLevels = 4.6f)
+        val count = DifficultyCurves.bandedInt(skill, floatArrayOf(2.8f, 6.0f, 9.5f), intArrayOf(3, 4, 5, 6))
         val left = (0 until 9).shuffled().take(count).toSet()
         isMatch = Random.nextBoolean()
         val expectedRight = if (isMirror) rotate90(left) else left
@@ -171,7 +174,8 @@ private class BlinkCatchController(
         } else {
             sensory.onError()
         }
-        staircase.recordTrial(correct)
+        val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 1800L, floorMs = 600L, halfLifeLevels = 6.0f)
+        staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt)
         trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
         uiState.value = state.copy(phase = BlinkPhase.FEEDBACK, lastCorrect = correct)
         updateHud(if (correct) "Captured! (${state.exposureMs} ms)" else "Missed at ${state.exposureMs} ms")
@@ -217,6 +221,15 @@ class BlinkCatchPlugin @Inject constructor() : BrainGamePlugin {
         GameModeOption("direct", "Tachistoscopic Match", "Direct sub-100ms masked pattern recognition."),
         GameModeOption("mirror", "Mirror Axis (90°)", "Right pattern counts as MATCH if rotated 90° clockwise."),
     )
+
+    override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
+        val exposure = DifficultyCurves.asymptoticDecayMs(skillLevel, 360L, 40L, 4.6f)
+        val dots = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(2.8f, 6.0f, 9.5f), intArrayOf(3, 4, 5, 6))
+        return listOf(
+            ParameterStat("Exposure", "$exposure ms"),
+            ParameterStat("Pattern dots", "$dots"),
+        )
+    }
 
     @Composable
     override fun CardPreviewGlyph(modifier: Modifier) {

@@ -29,6 +29,7 @@ import com.evertrail.mindy.core.designsystem.MindyColors
 import com.evertrail.mindy.core.designsystem.ObsidianCard
 import com.evertrail.mindy.core.neuro.AdaptiveStaircase
 import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.neuro.GameId
 import com.evertrail.mindy.core.neuro.TelemetryCalculator
 import com.evertrail.mindy.core.neuro.TrialEvent
@@ -38,6 +39,7 @@ import com.evertrail.mindy.engine.gamehost.GameController
 import com.evertrail.mindy.engine.gamehost.GameHudState
 import com.evertrail.mindy.engine.gamehost.GameModeOption
 import com.evertrail.mindy.engine.gamehost.GameSummary
+import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -47,6 +49,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import javax.inject.Inject
 import kotlin.math.roundToInt
+import kotlin.random.Random
 
 private enum class LexRule(val label: String, val leftLabel: String, val rightLabel: String) {
     LIVING("SEMANTIC: LIVING?", "LIVING", "NON-LIVING"),
@@ -85,6 +88,8 @@ private class RapidLexiconController(
     private var currentTrial = 0
     private var currentWord = bank.first()
     private var trialStartMs = 0L
+    private var lastRule: LexRule? = null
+    private var trialsOnRule = 0
     private val trials = mutableListOf<TrialEvent>()
 
     private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier))
@@ -97,6 +102,8 @@ private class RapidLexiconController(
 
     override fun start() {
         currentTrial = 0
+        lastRule = null
+        trialsOnRule = 0
         trials.clear()
         nextTrial()
     }
@@ -110,9 +117,24 @@ private class RapidLexiconController(
             finishSession()
             return
         }
-        val rule = LexRule.entries[(currentTrial / 6) % LexRule.entries.size]
-        val isSwitch = currentTrial > 0 && currentTrial % 6 == 0
-        if (isSwitch) sensory.onRuleShift()
+        val skill = staircase.effectiveSkillLevel
+        val pool = if (skill < 2.8f) listOf(LexRule.LIVING, LexRule.VOWEL) else LexRule.entries
+        val switchProb = DifficultyCurves.asymptoticApproach(skill, start = 0.20f, ceiling = 0.65f, halfLifeLevels = 5.5f)
+        val minStay = DifficultyCurves.bandedInt(skill, floatArrayOf(3.0f, 6.0f), intArrayOf(4, 2, 1))
+        val rule = if (lastRule == null || lastRule !in pool) {
+            pool.first()
+        } else if (trialsOnRule >= minStay && Random.nextFloat() < switchProb) {
+            pool.filter { it != lastRule }.random()
+        } else {
+            lastRule!!
+        }
+        val isSwitch = lastRule != null && rule != lastRule
+        if (isSwitch) {
+            sensory.onRuleShift()
+            trialsOnRule = 0
+        }
+        lastRule = rule
+        trialsOnRule++
         currentTrial++
         currentWord = bank.random()
         trialStartMs = System.currentTimeMillis()
@@ -136,7 +158,8 @@ private class RapidLexiconController(
         }
         val correct = answerLeft == expectedLeft
         if (correct) sensory.onHit() else sensory.onError()
-        staircase.recordTrial(correct)
+        val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 2100L, floorMs = 640L, halfLifeLevels = 5.5f)
+        staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt)
         trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, isSwitchTrial = state.isSwitchTrial, difficultyTier = staircase.currentTier))
         nextTrial()
     }
@@ -166,6 +189,17 @@ class RapidLexiconPlugin @Inject constructor() : BrainGamePlugin {
     override val modes = listOf(
         GameModeOption("switching", "Lexical Rule Switch", "Verbal fluency & semantic flexibility."),
     )
+
+    override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
+        val rules = if (skillLevel < 2.8f) 2 else 3
+        val switchPct = (DifficultyCurves.asymptoticApproach(skillLevel, 0.20f, 0.65f, 5.5f) * 100f).roundToInt()
+        val pace = DifficultyCurves.asymptoticDecayMs(skillLevel, 2100L, 640L, 5.5f)
+        return listOf(
+            ParameterStat("Active rules", "$rules"),
+            ParameterStat("Switch rate", "$switchPct%"),
+            ParameterStat("Target pace", "$pace ms"),
+        )
+    }
 
     @Composable
     override fun CardPreviewGlyph(modifier: Modifier) {

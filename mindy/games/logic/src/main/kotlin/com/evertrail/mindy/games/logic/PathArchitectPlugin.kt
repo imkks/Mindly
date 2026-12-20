@@ -32,6 +32,7 @@ import com.evertrail.mindy.core.designsystem.MindyGlassButton
 import com.evertrail.mindy.core.designsystem.ObsidianCard
 import com.evertrail.mindy.core.neuro.AdaptiveStaircase
 import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.neuro.GameId
 import com.evertrail.mindy.core.neuro.TelemetryCalculator
 import com.evertrail.mindy.core.neuro.TrialEvent
@@ -41,6 +42,7 @@ import com.evertrail.mindy.engine.gamehost.GameController
 import com.evertrail.mindy.engine.gamehost.GameHudState
 import com.evertrail.mindy.engine.gamehost.GameModeOption
 import com.evertrail.mindy.engine.gamehost.GameSummary
+import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -121,10 +123,12 @@ private class PathArchitectController(
         }
         currentBoard++
         locked = false
-        val size = if (staircase.currentTier >= 4) 6 else 5
+        val skill = staircase.effectiveSkillLevel
+        val size = DifficultyCurves.bandedInt(skill, floatArrayOf(2.5f, 5.5f, 8.8f), intArrayOf(4, 5, 6, 7))
         val start = 0 to 0
         val exit = (size - 1) to (size - 1)
-        val targetObstacles = (4 + staircase.currentTier).coerceIn(4, 11)
+        val targetObstacles = DifficultyCurves.lerpInt(skill, atL1 = 2, atL10 = 14).coerceIn(2, (size * size) / 3)
+        val moveSlack = DifficultyCurves.bandedInt(skill, floatArrayOf(2.5f, 5.5f), intArrayOf(2, 1, 0))
 
         var blocked: Set<Pair<Int, Int>> = emptySet()
         var optimal: Int? = null
@@ -153,7 +157,10 @@ private class PathArchitectController(
             path = listOf(start),
             optimalSteps = opt,
         )
-        updateHud("Reach EXIT in ≤ ${opt + 1} moves (optimal: $opt)")
+        updateHud(
+            if (moveSlack == 0) "Reach EXIT in exact optimal $opt moves"
+            else "Reach EXIT in ≤ ${opt + moveSlack} moves (optimal: $opt)"
+        )
     }
 
     fun tapTile(col: Int, row: Int) {
@@ -182,9 +189,12 @@ private class PathArchitectController(
         if (tapped == state.exit) {
             locked = true
             val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - boardStartMs, baselineLatencyMs)
-            val isOptimalOrNear = steps <= state.optimalSteps + 1
+            val skill = staircase.effectiveSkillLevel
+            val moveSlack = DifficultyCurves.bandedInt(skill, floatArrayOf(2.5f, 5.5f), intArrayOf(2, 1, 0))
+            val isOptimalOrNear = steps <= state.optimalSteps + moveSlack
             if (isOptimalOrNear) sensory.onHit() else sensory.onError()
-            staircase.recordTrial(isOptimalOrNear)
+            val targetRt = DifficultyCurves.asymptoticDecayMs(skill, startMs = 11000L, floorMs = 3800L, halfLifeLevels = 5.5f)
+            staircase.recordTrial(isOptimalOrNear, reactionTimeMs = rt, targetRtMs = targetRt, weight = 1.4f)
             trials.add(TrialEvent(isCorrect = isOptimalOrNear, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
             uiState.value = uiState.value.copy(
                 feedbackNote = if (steps == state.optimalSteps) "Optimal path ($steps moves)!" else "Finished in $steps (optimal: ${state.optimalSteps})"
@@ -240,6 +250,17 @@ class PathArchitectPlugin @Inject constructor() : BrainGamePlugin {
     override val modes = listOf(
         GameModeOption("optimal", "Optimal Route", "Compare your path against the exact shortest move count."),
     )
+
+    override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
+        val size = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(2.5f, 5.5f, 8.8f), intArrayOf(4, 5, 6, 7))
+        val obstacles = DifficultyCurves.lerpInt(skillLevel, 2, 14).coerceIn(2, (size * size) / 3)
+        val slack = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(2.5f, 5.5f), intArrayOf(2, 1, 0))
+        return listOf(
+            ParameterStat("Grid", "${size}×$size"),
+            ParameterStat("Obstacles", "$obstacles"),
+            ParameterStat("Move slack", if (slack == 0) "Exact" else "+$slack"),
+        )
+    }
 
     @Composable
     override fun CardPreviewGlyph(modifier: Modifier) {

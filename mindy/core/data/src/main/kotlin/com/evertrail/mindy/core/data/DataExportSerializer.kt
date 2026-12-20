@@ -14,7 +14,7 @@ object DataExportSerializer {
     ): String {
         val root = JSONObject()
         root.put("app", "Mindy Neuro-Minimalist")
-        root.put("schemaVersion", 2)
+        root.put("schemaVersion", 3)
         root.put("exportedAtMs", System.currentTimeMillis())
         root.put("profileName", displayName)
         root.put("baselineLatencyMs", baselineLatencyMs)
@@ -35,6 +35,9 @@ object DataExportSerializer {
                 JSONObject().apply {
                     put("gameId", t.gameId)
                     put("currentTier", t.currentTier)
+                    put("skillLevel", t.skillLevel.toDouble())
+                    put("peakSkillLevel", t.peakSkillLevel.toDouble())
+                    put("sessionsPlayed", t.sessionsPlayed)
                     put("updatedAtMs", t.updatedAtMs)
                 },
             )

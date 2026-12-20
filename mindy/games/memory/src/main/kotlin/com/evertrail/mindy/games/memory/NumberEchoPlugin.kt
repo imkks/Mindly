@@ -28,6 +28,7 @@ import com.evertrail.mindy.core.designsystem.MindyGlassButton
 import com.evertrail.mindy.core.designsystem.ObsidianCard
 import com.evertrail.mindy.core.neuro.AdaptiveStaircase
 import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.neuro.GameId
 import com.evertrail.mindy.core.neuro.TelemetryCalculator
 import com.evertrail.mindy.core.neuro.TrialEvent
@@ -37,6 +38,7 @@ import com.evertrail.mindy.engine.gamehost.GameController
 import com.evertrail.mindy.engine.gamehost.GameHudState
 import com.evertrail.mindy.engine.gamehost.GameModeOption
 import com.evertrail.mindy.engine.gamehost.GameSummary
+import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -122,7 +124,10 @@ private class NumberEchoController(
             return
         }
         currentRound++
-        val length = (3 + (staircase.currentTier + 1) / 2).coerceIn(3, 8)
+        val skill = staircase.effectiveSkillLevel
+        val length = DifficultyCurves.bandedInt(skill, floatArrayOf(2.2f, 3.8f, 5.4f, 7.0f, 8.6f, 10.2f, 12.0f), intArrayOf(3, 4, 5, 6, 7, 8, 9, 10))
+        val digitShowMs = DifficultyCurves.asymptoticDecayMs(skill, startMs = 760L, floorMs = 340L, halfLifeLevels = 5.5f)
+        val digitGapMs = DifficultyCurves.asymptoticDecayMs(skill, startMs = 260L, floorMs = 110L, halfLifeLevels = 5.5f)
         sequence = List(length) { Random.nextInt(1, 10) }
         expected = when (modeId) {
             "backward" -> sequence.reversed().joinToString("")
@@ -144,9 +149,9 @@ private class NumberEchoController(
             for (d in sequence) {
                 sensory.onTone(d - 1)
                 uiState.value = uiState.value.copy(shownDigit = d.toString())
-                delay(620L)
+                delay(digitShowMs)
                 uiState.value = uiState.value.copy(shownDigit = "")
-                delay(240L)
+                delay(digitGapMs)
             }
             inputStartMs = System.currentTimeMillis()
             uiState.value = uiState.value.copy(phase = EchoPhase.INPUT)
@@ -170,7 +175,7 @@ private class NumberEchoController(
             } else {
                 sensory.onError()
             }
-            staircase.recordTrial(correct)
+            staircase.recordTrial(correct, weight = 1.3f)
             trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
             uiState.value = uiState.value.copy(
                 phase = EchoPhase.FEEDBACK,
@@ -233,6 +238,16 @@ class NumberEchoPlugin @Inject constructor() : BrainGamePlugin {
         GameModeOption("sort", "Ascending Sort", "Mentally sort digits from lowest to highest."),
         GameModeOption("forward", "Forward Span", "Classic sequential auditory-visual recall."),
     )
+
+    override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
+        val len = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(2.2f, 3.8f, 5.4f, 7.0f, 8.6f, 10.2f, 12.0f), intArrayOf(3, 4, 5, 6, 7, 8, 9, 10))
+        val cadence = DifficultyCurves.asymptoticDecayMs(skillLevel, 760L, 340L, 5.5f) +
+            DifficultyCurves.asymptoticDecayMs(skillLevel, 260L, 110L, 5.5f)
+        return listOf(
+            ParameterStat("Digit span", "$len digits"),
+            ParameterStat("Pace", "$cadence ms/digit"),
+        )
+    }
     override val supportsMemoryThread = true
 
     @Composable

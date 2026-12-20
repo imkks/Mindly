@@ -34,6 +34,7 @@ import com.evertrail.mindy.core.designsystem.MindyColors
 import com.evertrail.mindy.core.designsystem.ObsidianCard
 import com.evertrail.mindy.core.neuro.AdaptiveStaircase
 import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.neuro.GameId
 import com.evertrail.mindy.core.neuro.TelemetryCalculator
 import com.evertrail.mindy.core.neuro.TrialEvent
@@ -43,6 +44,7 @@ import com.evertrail.mindy.engine.gamehost.GameController
 import com.evertrail.mindy.engine.gamehost.GameHudState
 import com.evertrail.mindy.engine.gamehost.GameModeOption
 import com.evertrail.mindy.engine.gamehost.GameSummary
+import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -98,7 +100,10 @@ private class EchoStackController(
         trials.clear()
         strikes = 0
         peakStack = 0
-        repeat(3) { sequence.add(Random.nextInt(4)) }
+        val skill = staircase.skillLevel
+        val startLen = DifficultyCurves.bandedInt(skill, floatArrayOf(2.5f, 5.5f, 8.5f), intArrayOf(2, 3, 4, 5))
+        maxLength = DifficultyCurves.bandedInt(skill, floatArrayOf(3.0f, 6.0f, 9.0f), intArrayOf(8, 10, 12, 16))
+        repeat(startLen) { sequence.add(Random.nextInt(4)) }
         playSequence()
     }
 
@@ -121,14 +126,16 @@ private class EchoStackController(
         updateHud("Listen & watch stack length ${sequence.size}…")
 
         job?.cancel()
+        val toneMs = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 520L, floorMs = 175L, halfLifeLevels = 5.5f)
+        val gapMs = (toneMs * 0.42f).toLong().coerceAtLeast(75L)
         job = scope.launch {
             delay(450L)
             for (pad in sequence) {
                 sensory.onTone(padTones[pad])
                 uiState.value = uiState.value.copy(litPad = pad)
-                delay(420L)
+                delay(toneMs)
                 uiState.value = uiState.value.copy(litPad = null)
-                delay(180L)
+                delay(gapMs)
             }
             inputStartMs = System.currentTimeMillis()
             uiState.value = uiState.value.copy(phase = StackPhase.INPUT)
@@ -152,7 +159,7 @@ private class EchoStackController(
             if (inputPos >= sequence.size) {
                 val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - inputStartMs, baselineLatencyMs)
                 peakStack = sequence.size
-                staircase.recordTrial(true)
+                staircase.recordTrial(true, weight = 1.25f)
                 trials.add(TrialEvent(isCorrect = true, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
                 if (sequence.size >= maxLength) {
                     finishSession()
@@ -218,8 +225,19 @@ class EchoStackPlugin @Inject constructor() : BrainGamePlugin {
     override val instructionSummary =
         "Watch and listen as the harmonic sequence grows by one step each round. Reproduce the full cross-modal stack accurately."
     override val modes = listOf(
-        GameModeOption("simon", "Cumulative Stack", "Grows from 3 to 10 steps with 4 pentatonic tones."),
+        GameModeOption("simon", "Cumulative Stack", "Adaptive starting length and playback tempo."),
     )
+
+    override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
+        val startLen = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(2.5f, 5.5f, 8.5f), intArrayOf(2, 3, 4, 5))
+        val toneMs = DifficultyCurves.asymptoticDecayMs(skillLevel, 520L, 175L, 5.5f)
+        val maxLen = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(3.0f, 6.0f, 9.0f), intArrayOf(8, 10, 12, 16))
+        return listOf(
+            ParameterStat("Start stack", "$startLen steps"),
+            ParameterStat("Tone pace", "$toneMs ms"),
+            ParameterStat("Target cap", "$maxLen steps"),
+        )
+    }
 
     @Composable
     override fun CardPreviewGlyph(modifier: Modifier) {

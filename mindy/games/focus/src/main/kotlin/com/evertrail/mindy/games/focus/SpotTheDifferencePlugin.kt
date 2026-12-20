@@ -31,6 +31,7 @@ import com.evertrail.mindy.core.designsystem.MindyColors
 import com.evertrail.mindy.core.designsystem.ObsidianCard
 import com.evertrail.mindy.core.neuro.AdaptiveStaircase
 import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.neuro.GameId
 import com.evertrail.mindy.core.neuro.TelemetryCalculator
 import com.evertrail.mindy.core.neuro.TrialEvent
@@ -40,6 +41,7 @@ import com.evertrail.mindy.engine.gamehost.GameController
 import com.evertrail.mindy.engine.gamehost.GameHudState
 import com.evertrail.mindy.engine.gamehost.GameModeOption
 import com.evertrail.mindy.engine.gamehost.GameSummary
+import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -73,6 +75,7 @@ private class SpotTheDifferenceController(
     private var currentBoard = 0
     private var startMs = 0L
     private var mistakes = 0
+    private var boardMistakes = 0
     private val trials = mutableListOf<TrialEvent>()
 
     private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier))
@@ -100,18 +103,21 @@ private class SpotTheDifferenceController(
             return
         }
         currentBoard++
+        val skill = staircase.effectiveSkillLevel
         val count = 12 // 4x3 blueprints
         val ref = List(count) { BlueprintCell(Random.nextInt(3), Random.nextInt(3), Random.nextBoolean()) }
-        val diffCount = if (staircase.currentTier >= 4) 4 else 3
+        val diffCount = DifficultyCurves.bandedInt(skill, floatArrayOf(2.5f, 5.2f, 8.2f), intArrayOf(2, 3, 4, 5))
         val diffs = (0 until count).shuffled().take(diffCount).toSet()
+        // At higher levels, prefer subtle single-attribute fill/shape mutations
         val test = ref.mapIndexed { idx, cell ->
             if (idx !in diffs) cell
-            else when (Random.nextInt(3)) {
+            else when (if (skill >= 6.0f && Random.nextFloat() < 0.55f) 2 else Random.nextInt(3)) {
                 0 -> cell.copy(shape = (cell.shape + 1) % 3)
                 1 -> cell.copy(colorIdx = (cell.colorIdx + 1) % 3)
                 else -> cell.copy(hollow = !cell.hollow)
             }
         }
+        boardMistakes = 0
         startMs = System.currentTimeMillis()
         uiState.value = SpotDiffUiState(reference = ref, test = test, diffIndices = diffs)
         updateHud("Find all $diffCount differences on the bottom blueprint")
@@ -124,12 +130,18 @@ private class SpotTheDifferenceController(
 
         if (index in state.diffIndices) {
             sensory.onHit()
-            staircase.recordTrial(true)
             trials.add(TrialEvent(isCorrect = true, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
             val nextFound = state.foundIndices + index
             uiState.value = state.copy(foundIndices = nextFound, wrongIndex = null)
             updateHud("Found ${nextFound.size} / ${state.diffIndices.size}")
             if (nextFound.size == state.diffIndices.size) {
+                val targetBoardRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 11000L, floorMs = 3800L, halfLifeLevels = 5.5f)
+                staircase.recordTrial(
+                    isCorrect = boardMistakes == 0,
+                    reactionTimeMs = rt,
+                    targetRtMs = targetBoardRt,
+                    weight = 1.4f,
+                )
                 scope.launch {
                     delay(650L)
                     nextBoard()
@@ -137,28 +149,31 @@ private class SpotTheDifferenceController(
             }
         } else {
             mistakes++
+            boardMistakes++
             sensory.onError()
-            staircase.recordTrial(false)
             trials.add(TrialEvent(isCorrect = false, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
             uiState.value = state.copy(wrongIndex = index)
         }
     }
 
     private fun updateHud(hint: String) {
+        val accPct = if (trials.isEmpty()) 100 else ((trials.count { it.isCorrect }.toFloat() / trials.size) * 100f).roundToInt()
         _hudState.value = GameHudState(
             progressLabel = "Blueprint $currentBoard / $totalBoards",
             progressFraction = (currentBoard - 1).coerceAtLeast(0).toFloat() / totalBoards.toFloat(),
             currentTier = staircase.currentTier,
-            accuracyPercent = (staircase.overallAccuracy * 100f).roundToInt(),
+            currentSkillLevel = staircase.skillLevel,
+            accuracyPercent = accPct,
             statusHint = hint,
         )
     }
 
     private fun finishSession() {
+        val acc = if (trials.isEmpty()) 0f else trials.count { it.isCorrect }.toFloat() / trials.size.toFloat()
         _summary.value = GameSummary(
             gameId = GameId.SPOT_THE_DIFFERENCE,
             modeLabel = "Procedural Blueprints",
-            accuracy = staircase.overallAccuracy,
+            accuracy = acc,
             medianRtMs = TelemetryCalculator.medianReactionTimeMs(trials),
             endTier = staircase.currentTier,
             trials = trials.toList(),
@@ -178,6 +193,15 @@ class SpotTheDifferencePlugin @Inject constructor() : BrainGamePlugin {
     override val modes = listOf(
         GameModeOption("blueprint", "Vector Blueprints", "Infinitely generated procedural change-detection boards."),
     )
+
+    override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
+        val diffs = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(2.5f, 5.2f, 8.2f), intArrayOf(2, 3, 4, 5))
+        val paceSec = DifficultyCurves.asymptoticDecayMs(skillLevel, 11000L, 3800L, 5.5f) / 1000f
+        return listOf(
+            ParameterStat("Differences", "$diffs"),
+            ParameterStat("Target pace", "${"%.1f".format(paceSec)}s"),
+        )
+    }
 
     @Composable
     override fun CardPreviewGlyph(modifier: Modifier) {

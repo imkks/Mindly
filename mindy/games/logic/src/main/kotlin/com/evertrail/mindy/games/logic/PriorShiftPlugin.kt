@@ -26,6 +26,7 @@ import com.evertrail.mindy.core.designsystem.MindyPrimaryButton
 import com.evertrail.mindy.core.designsystem.ObsidianCard
 import com.evertrail.mindy.core.neuro.AdaptiveStaircase
 import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.neuro.GameId
 import com.evertrail.mindy.core.neuro.TelemetryCalculator
 import com.evertrail.mindy.core.neuro.TrialEvent
@@ -35,6 +36,7 @@ import com.evertrail.mindy.engine.gamehost.GameController
 import com.evertrail.mindy.engine.gamehost.GameHudState
 import com.evertrail.mindy.engine.gamehost.GameModeOption
 import com.evertrail.mindy.engine.gamehost.GameSummary
+import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -104,30 +106,51 @@ private class PriorShiftController(
         probs = DoubleArray(4) { 0.25 }
         pendingClues.clear()
 
-        // Generate 4 realistic Bayesian clues (some noisy 75-80%, some strong)
+        val skill = staircase.effectiveSkillLevel
+        val rel = DifficultyCurves.asymptoticApproach(skill, start = 0.90f, ceiling = 0.62f, halfLifeLevels = 5.5f)
+        val relPct = (rel * 100f).roundToInt()
+        val inv = (1f - rel).coerceAtLeast(0.08f)
         val others = (0..3).filter { it != trueNode }.shuffled()
         val p1 = others[0]
         val p2 = others[1]
         val pairIncludesTrue = listOf(trueNode, others[2]).shuffled()
 
-        val generated = listOf(
-            ClueCard(
-                text = "Sensor [78% accurate]: Signal ruled out ${labels[p1]}",
-                likelihoods = List(4) { i -> if (i == p1) 0.22f else 0.78f },
-            ),
-            ClueCard(
-                text = "Log [82% accurate]: Origin is likely ${labels[pairIncludesTrue[0]]} or ${labels[pairIncludesTrue[1]]}",
-                likelihoods = List(4) { i -> if (i in pairIncludesTrue) 0.82f else 0.18f },
-            ),
-            ClueCard(
-                text = "Audit [85% accurate]: ${labels[p2]} shows normal baseline",
-                likelihoods = List(4) { i -> if (i == p2) 0.15f else 0.85f },
-            ),
-            ClueCard(
-                text = "Trace [80% accurate]: Elevated spike detected near ${labels[trueNode]}",
-                likelihoods = List(4) { i -> if (i == trueNode) 0.80f else 0.28f },
-            ),
-        ).shuffled()
+        val generated = buildList {
+            add(
+                ClueCard(
+                    text = "Sensor [$relPct% accurate]: Signal ruled out ${labels[p1]}",
+                    likelihoods = List(4) { i -> if (i == p1) inv else rel },
+                ),
+            )
+            add(
+                ClueCard(
+                    text = "Log [${(relPct + 2).coerceAtMost(95)}% accurate]: Origin is likely ${labels[pairIncludesTrue[0]]} or ${labels[pairIncludesTrue[1]]}",
+                    likelihoods = List(4) { i -> if (i in pairIncludesTrue) (rel + 0.02f).coerceAtMost(0.95f) else (inv - 0.02f).coerceAtLeast(0.05f) },
+                ),
+            )
+            add(
+                ClueCard(
+                    text = "Audit [${(relPct + 4).coerceAtMost(96)}% accurate]: ${labels[p2]} shows normal baseline",
+                    likelihoods = List(4) { i -> if (i == p2) (inv - 0.04f).coerceAtLeast(0.05f) else (rel + 0.04f).coerceAtMost(0.96f) },
+                ),
+            )
+            add(
+                ClueCard(
+                    text = "Trace [$relPct% accurate]: Elevated spike detected near ${labels[trueNode]}",
+                    likelihoods = List(4) { i -> if (i == trueNode) rel else (inv + 0.08f).coerceAtMost(0.45f) },
+                ),
+            )
+            if (skill >= 4.5f) {
+                // Inject a genuinely noisy false-lead sensor to test Bayesian weighting
+                val decoy = others[2]
+                add(
+                    ClueCard(
+                        text = "Noisy Relay [58% accurate]: Faint ping near ${labels[decoy]}",
+                        likelihoods = List(4) { i -> if (i == decoy) 0.58f else 0.42f },
+                    ),
+                )
+            }
+        }.shuffled()
 
         generated.forEach { pendingClues.addLast(it) }
         caseStartMs = System.currentTimeMillis()
@@ -164,7 +187,8 @@ private class PriorShiftController(
         val correct = nodeIndex == trueNode
         if (correct) sensory.onHit() else sensory.onError()
 
-        staircase.recordTrial(correct)
+        val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 11000L, floorMs = 3600L, halfLifeLevels = 5.5f)
+        staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt, weight = 1.4f)
         trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
 
         uiState.value = uiState.value.copy(
@@ -214,6 +238,15 @@ class PriorShiftPlugin @Inject constructor() : BrainGamePlugin {
     override val modes = listOf(
         GameModeOption("bayesian", "Bayesian Deduction", "Live probability bars with noisy witness/sensor signals."),
     )
+
+    override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
+        val relPct = (DifficultyCurves.asymptoticApproach(skillLevel, 0.90f, 0.62f, 5.5f) * 100f).roundToInt()
+        val decoys = if (skillLevel >= 4.5f) "1 false lead" else "None"
+        return listOf(
+            ParameterStat("Signal clarity", "$relPct%"),
+            ParameterStat("Noisy relays", decoys),
+        )
+    }
 
     @Composable
     override fun CardPreviewGlyph(modifier: Modifier) {

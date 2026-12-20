@@ -38,6 +38,7 @@ import com.evertrail.mindy.core.designsystem.MindyColors
 import com.evertrail.mindy.core.designsystem.VerticalStatDivider
 import com.evertrail.mindy.core.neuro.AdaptiveStaircase
 import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.neuro.GameId
 import com.evertrail.mindy.core.neuro.MarkovBiasPredictor
 import com.evertrail.mindy.core.neuro.TelemetryCalculator
@@ -48,6 +49,7 @@ import com.evertrail.mindy.engine.gamehost.GameController
 import com.evertrail.mindy.engine.gamehost.GameHudState
 import com.evertrail.mindy.engine.gamehost.GameModeOption
 import com.evertrail.mindy.engine.gamehost.GameSummary
+import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -77,7 +79,8 @@ private class BiasMirrorController(
     private val baselineLatencyMs: Long,
 ) : GameController {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val predictor = MarkovBiasPredictor(maxOrder = 3)
+    private val aiOrder = DifficultyCurves.bandedInt(staircase.startSkillLevel, floatArrayOf(2.5f, 5.5f, 9.0f), intArrayOf(1, 2, 3, 4))
+    private val predictor = MarkovBiasPredictor(maxOrder = aiOrder)
     private val totalRounds = 25
     private var nextPrediction: Pair<Int, Float> = 0 to 0.52f
     private var roundStartMs = 0L
@@ -110,7 +113,8 @@ private class BiasMirrorController(
         val evaded = predictor.recordRound(playerChoice = side, aiPrediction = aiPred, reactionTimeMs = rt)
 
         if (evaded) sensory.onHit() else sensory.onError()
-        staircase.recordTrial(evaded)
+        val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 2600L, floorMs = 820L, halfLifeLevels = 5.5f)
+        staircase.recordTrial(evaded, reactionTimeMs = rt, targetRtMs = targetRt)
         trials.add(TrialEvent(isCorrect = evaded, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
 
         val upcoming = predictor.predictNextWithConfidence()
@@ -173,8 +177,17 @@ class BiasMirrorPlugin @Inject constructor() : BrainGamePlugin {
     override val instructionSummary =
         "Outsmart Mindy's on-device pattern-learning AI over 25 moves. Every tap trains the AI on your real-time habits — then unlocks your personal Brain Bias Report."
     override val modes = listOf(
-        GameModeOption("markov", "Markov AI Duel", "3-order sequence + Win-Stay / Lose-Shift predictor."),
+        GameModeOption("markov", "Markov AI Duel", "Adaptive Order 1→4 sequence + Win-Stay / Lose-Shift predictor."),
     )
+
+    override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
+        val order = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(2.5f, 5.5f, 9.0f), intArrayOf(1, 2, 3, 4))
+        val pace = DifficultyCurves.asymptoticDecayMs(skillLevel, 2600L, 820L, 5.5f)
+        return listOf(
+            ParameterStat("AI depth", "Order-$order"),
+            ParameterStat("Target pace", "$pace ms"),
+        )
+    }
 
     @Composable
     override fun CardPreviewGlyph(modifier: Modifier) {

@@ -29,6 +29,7 @@ import com.evertrail.mindy.core.designsystem.MindyColors
 import com.evertrail.mindy.core.designsystem.ObsidianCard
 import com.evertrail.mindy.core.neuro.AdaptiveStaircase
 import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.neuro.GameId
 import com.evertrail.mindy.core.neuro.TelemetryCalculator
 import com.evertrail.mindy.core.neuro.TrialEvent
@@ -38,6 +39,7 @@ import com.evertrail.mindy.engine.gamehost.GameController
 import com.evertrail.mindy.engine.gamehost.GameHudState
 import com.evertrail.mindy.engine.gamehost.GameModeOption
 import com.evertrail.mindy.engine.gamehost.GameSummary
+import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -110,10 +112,19 @@ private class BigBetController(
     override fun stop() { scope.cancel() }
 
     private fun generateEvScenario() {
-        val prob = listOf(25, 40, 50, 60, 75, 80).random()
+        val skill = staircase.effectiveSkillLevel
+        val probPool = if (skill < 3.0f) {
+            listOf(25, 50, 75)
+        } else if (skill < 6.5f) {
+            listOf(20, 30, 40, 60, 70, 80)
+        } else {
+            listOf(15, 25, 35, 45, 55, 65, 75, 85)
+        }
+        val prob = probPool.random()
         val riskyWin = listOf(80, 100, 120, 150, 200).random()
         val ev = riskyWin * (prob / 100f)
-        val delta = listOf(-18, -12, -8, 8, 12, 18).random()
+        val margin = DifficultyCurves.asymptoticApproach(skill, start = 22f, ceiling = 3f, halfLifeLevels = 5.0f).roundToInt().coerceAtLeast(3)
+        val delta = if (Random.nextBoolean()) margin else -margin
         val safe = (ev + delta).roundToInt().coerceAtLeast(15)
         uiState.value = uiState.value.copy(
             evScenario = EvScenario(safe, riskyWin, prob),
@@ -125,17 +136,27 @@ private class BigBetController(
         if (!isIgt || pickCount >= totalPicks) return
         val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - trialStartMs, baselineLatencyMs)
         pickCount++
+        val skill = staircase.effectiveSkillLevel
+        // Mid-session reversal shift unlocks at skill >= 4.5 to train dynamic risk re-calibration
+        if (skill >= 4.5f && pickCount == 13) {
+            val oldGood = goodDeckSet.first()
+            val oldBad = (0..3).first { it !in goodDeckSet }
+            goodDeckSet = (goodDeckSet - oldGood) + oldBad
+            sensory.onRuleShift()
+        }
         val isAdvantageous = index in goodDeckSet
         val gain: Int
         val penalty: Int
+        val trapProb = DifficultyCurves.asymptoticApproach(skill, start = 0.55f, ceiling = 0.36f, halfLifeLevels = 6.0f)
+        val trapPenalty = if (skill >= 6.0f) -220 else -250
         if (isAdvantageous) {
             // Steady vmPFC-favorable deck: +50 win, rare -50 penalty
             gain = 50
             penalty = if (Random.nextFloat() < 0.28f) -50 else 0
         } else {
-            // Flashy trap deck: +100 win, severe -250 penalty (net negative!)
+            // Flashy trap deck: +100 win, severe penalty (net negative!)
             gain = 100
-            penalty = if (Random.nextFloat() < 0.50f) -250 else 0
+            penalty = if (Random.nextFloat() < trapProb) trapPenalty else 0
         }
         val net = gain + penalty
         bankroll += net
@@ -163,7 +184,8 @@ private class BigBetController(
         pickCount++
         val correct = chooseRisky == sc.riskyIsBetter
         if (correct) sensory.onHit() else sensory.onError()
-        staircase.recordTrial(correct)
+        val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 7000L, floorMs = 2200L, halfLifeLevels = 5.5f)
+        staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt)
         trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
 
         uiState.value = uiState.value.copy(
@@ -219,6 +241,24 @@ class BigBetPlugin @Inject constructor() : BrainGamePlugin {
         GameModeOption("igt", "Hidden Monoliths (IGT)", "24 ambiguous picks across 4 decks — spot hidden trap penalties."),
         GameModeOption("ev", "Calibrated Odds (EV)", "Explicit safe vs. risky probabilities with instant EV math reveal."),
     )
+
+    override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
+        return if (modeId == "ev") {
+            val margin = DifficultyCurves.asymptoticApproach(skillLevel, 22f, 3f, 5.0f).roundToInt().coerceAtLeast(3)
+            val paceSec = DifficultyCurves.asymptoticDecayMs(skillLevel, 7000L, 2200L, 5.5f) / 1000f
+            listOf(
+                ParameterStat("EV margin", "±$margin"),
+                ParameterStat("Target pace", "${"%.1f".format(paceSec)}s"),
+            )
+        } else {
+            val shifts = if (skillLevel >= 4.5f) "Mid-run shift" else "Stable decks"
+            val trapPct = (DifficultyCurves.asymptoticApproach(skillLevel, 0.55f, 0.36f, 6.0f) * 100f).roundToInt()
+            listOf(
+                ParameterStat("Deck shift", shifts),
+                ParameterStat("Trap signal", "$trapPct%"),
+            )
+        }
+    }
 
     @Composable
     override fun CardPreviewGlyph(modifier: Modifier) {

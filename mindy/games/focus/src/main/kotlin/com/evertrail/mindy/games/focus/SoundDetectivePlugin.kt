@@ -25,6 +25,7 @@ import com.evertrail.mindy.core.designsystem.MindyColors
 import com.evertrail.mindy.core.designsystem.MindyPrimaryButton
 import com.evertrail.mindy.core.neuro.AdaptiveStaircase
 import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.neuro.GameId
 import com.evertrail.mindy.core.neuro.TelemetryCalculator
 import com.evertrail.mindy.core.neuro.TrialEvent
@@ -34,6 +35,7 @@ import com.evertrail.mindy.engine.gamehost.GameController
 import com.evertrail.mindy.engine.gamehost.GameHudState
 import com.evertrail.mindy.engine.gamehost.GameModeOption
 import com.evertrail.mindy.engine.gamehost.GameSummary
+import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -101,8 +103,10 @@ private class SoundDetectiveController(
             return
         }
         currentTrial++
+        val skill = staircase.effectiveSkillLevel
+        val optionCount = DifficultyCurves.bandedInt(skill, floatArrayOf(2.5f, 6.0f), intArrayOf(3, 4, 5)).coerceAtMost(palette.size)
         val target = palette.random()
-        val opts = (listOf(target) + palette.filter { it != target }.shuffled().take(3)).shuffled()
+        val opts = (listOf(target) + palette.filter { it != target }.shuffled().take(optionCount - 1)).shuffled()
         startMs = System.currentTimeMillis()
         uiState.value = uiState.value.copy(target = target, options = opts)
         updateHud("Listen to the 3-note contour amid background ticks")
@@ -111,15 +115,20 @@ private class SoundDetectiveController(
 
     fun replayAudio() {
         val target = uiState.value.target
+        val skill = staircase.effectiveSkillLevel
+        val noteGapMs = DifficultyCurves.asymptoticDecayMs(skill, startMs = 260L, floorMs = 95L, halfLifeLevels = 5.5f)
+        val distractorHits = DifficultyCurves.bandedInt(skill, floatArrayOf(2.0f, 4.5f, 7.5f), intArrayOf(0, 1, 2, 3))
         playJob?.cancel()
         playJob = scope.launch {
             uiState.value = uiState.value.copy(isPlaying = true)
             for (note in target.notes) {
                 sensory.audio.playTone(note)
-                delay(180L)
-                // Subtle cocktail-party distractor click
-                if (staircase.currentTier >= 2) sensory.audio.playHit()
-                delay(220L)
+                delay(noteGapMs)
+                repeat(distractorHits) {
+                    sensory.audio.playHit()
+                    delay((noteGapMs / (distractorHits + 1)).coerceAtLeast(45L))
+                }
+                delay(noteGapMs)
             }
             uiState.value = uiState.value.copy(isPlaying = false)
         }
@@ -130,7 +139,8 @@ private class SoundDetectiveController(
         val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - startMs, baselineLatencyMs)
         val correct = contour == state.target
         if (correct) sensory.onHit() else sensory.onError()
-        staircase.recordTrial(correct)
+        val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 4200L, floorMs = 1600L, halfLifeLevels = 6.0f)
+        staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt)
         trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
         uiState.value = state.copy(
             lastCorrect = correct,
@@ -173,6 +183,17 @@ class SoundDetectivePlugin @Inject constructor() : BrainGamePlugin {
     override val modes = listOf(
         GameModeOption("contour", "Cocktail-Party Contour", "Pentatonic tones layered over distractor clicks."),
     )
+
+    override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
+        val gap = DifficultyCurves.asymptoticDecayMs(skillLevel, 260L, 95L, 5.5f)
+        val noise = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(2.0f, 4.5f, 7.5f), intArrayOf(0, 1, 2, 3))
+        val choices = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(2.5f, 6.0f), intArrayOf(3, 4, 5))
+        return listOf(
+            ParameterStat("Note pace", "$gap ms"),
+            ParameterStat("Noise clicks", "$noise/note"),
+            ParameterStat("Choices", "$choices"),
+        )
+    }
 
     @Composable
     override fun CardPreviewGlyph(modifier: Modifier) {

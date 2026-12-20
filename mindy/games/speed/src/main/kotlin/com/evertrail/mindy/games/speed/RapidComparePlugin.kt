@@ -30,6 +30,7 @@ import com.evertrail.mindy.core.designsystem.MindyColors
 import com.evertrail.mindy.core.designsystem.ObsidianCard
 import com.evertrail.mindy.core.neuro.AdaptiveStaircase
 import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.neuro.GameId
 import com.evertrail.mindy.core.neuro.TelemetryCalculator
 import com.evertrail.mindy.core.neuro.TrialEvent
@@ -39,6 +40,7 @@ import com.evertrail.mindy.engine.gamehost.GameController
 import com.evertrail.mindy.engine.gamehost.GameHudState
 import com.evertrail.mindy.engine.gamehost.GameModeOption
 import com.evertrail.mindy.engine.gamehost.GameSummary
+import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -108,7 +110,7 @@ private class RapidCompareController(
 
     private fun mutateGlyph(base: ConstellationGlyph): ConstellationGlyph {
         val newEdges = base.edges.toMutableSet()
-        val changeCount = if (staircase.currentTier >= 3) 1 else 2
+        val changeCount = if (staircase.effectiveSkillLevel >= 2.8f) 1 else 2
         repeat(changeCount) {
             val drop = newEdges.randomOrNull()
             if (drop != null) newEdges.remove(drop)
@@ -136,7 +138,7 @@ private class RapidCompareController(
             return
         }
         currentTrial++
-        val segs = (3 + staircase.currentTier / 2).coerceIn(3, 6)
+        val segs = DifficultyCurves.bandedInt(staircase.effectiveSkillLevel, floatArrayOf(2.0f, 3.8f, 5.5f, 7.5f, 9.5f, 11.5f), intArrayOf(2, 3, 4, 5, 6, 7, 8))
         val left = generateGlyph(segs)
         areSame = Random.nextBoolean()
         val right = if (areSame) left else mutateGlyph(left)
@@ -155,7 +157,8 @@ private class RapidCompareController(
         val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - trialStartMs, baselineLatencyMs)
         val correct = userSaysSame == areSame
         if (correct) sensory.onHit() else sensory.onError()
-        staircase.recordTrial(correct)
+        val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 1700L, floorMs = 520L, halfLifeLevels = 5.5f)
+        staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt)
         trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
         uiState.value = uiState.value.copy(lastCorrect = correct)
         nextTrial()
@@ -192,6 +195,17 @@ class RapidComparePlugin @Inject constructor() : BrainGamePlugin {
     override val modes = listOf(
         GameModeOption("standard", "Constellation Check", "Single-segment micro-differences at higher tiers."),
     )
+
+    override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
+        val segs = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(2.0f, 3.8f, 5.5f, 7.5f, 9.5f, 11.5f), intArrayOf(2, 3, 4, 5, 6, 7, 8))
+        val diff = if (skillLevel >= 2.8f) "1 edge" else "2 edges"
+        val pace = DifficultyCurves.asymptoticDecayMs(skillLevel, 1700L, 520L, 5.5f)
+        return listOf(
+            ParameterStat("Segments", "$segs"),
+            ParameterStat("Mutation", diff),
+            ParameterStat("Target pace", "$pace ms"),
+        )
+    }
 
     @Composable
     override fun CardPreviewGlyph(modifier: Modifier) {

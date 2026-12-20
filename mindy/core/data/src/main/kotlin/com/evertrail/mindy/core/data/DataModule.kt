@@ -16,6 +16,7 @@ object DataModule {
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): MindyDatabase =
         Room.databaseBuilder(context, MindyDatabase::class.java, "mindy_neuro.db")
+            .addMigrations(MindyDatabase.MIGRATION_2_3)
             .fallbackToDestructiveMigration(dropAllTables = true)
             .build()
 

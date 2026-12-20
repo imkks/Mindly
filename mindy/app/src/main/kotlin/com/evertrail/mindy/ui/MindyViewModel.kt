@@ -3,6 +3,7 @@ package com.evertrail.mindy.ui
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.evertrail.mindy.core.data.GameTierEntity
 import com.evertrail.mindy.core.data.MemoryThreadEntity
 import com.evertrail.mindy.core.data.MindyRepository
 import com.evertrail.mindy.core.data.SessionEntity
@@ -59,6 +60,9 @@ class MindyViewModel @Inject constructor(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MindyThemeMode.DARK)
 
     val savedTiers: StateFlow<Map<GameId, Int>> = repository.savedTiers
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    val savedProgress: StateFlow<Map<GameId, GameTierEntity>> = repository.savedProgress
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     val biomarkers: StateFlow<BiomarkerSnapshot> = repository.biomarkers
@@ -192,6 +196,8 @@ class MindyViewModel @Inject constructor(
                 endTier = summary.endTier,
                 strategyCard = strategyCard,
                 trials = summary.trials,
+                endSkillLevel = summary.endSkillLevel,
+                customStateFloat = summary.customStateFloat,
             )
             // Persist ritual completion if this game is in today's circuit
             val curRitual = dailyRitual.value

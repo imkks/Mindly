@@ -32,6 +32,7 @@ import com.evertrail.mindy.core.designsystem.MindyColors
 import com.evertrail.mindy.core.designsystem.ObsidianCard
 import com.evertrail.mindy.core.neuro.AdaptiveStaircase
 import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.neuro.GameId
 import com.evertrail.mindy.core.neuro.TelemetryCalculator
 import com.evertrail.mindy.core.neuro.TrialEvent
@@ -41,6 +42,7 @@ import com.evertrail.mindy.engine.gamehost.GameController
 import com.evertrail.mindy.engine.gamehost.GameHudState
 import com.evertrail.mindy.engine.gamehost.GameModeOption
 import com.evertrail.mindy.engine.gamehost.GameSummary
+import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -119,8 +121,13 @@ private class VelocityGridController(
     }
 
     private fun buildNodes() {
-        val isPartB = modeId == "tmt_b" || (modeId == "adaptive" && staircase.currentTier >= 2)
-        val count = (10 + (staircase.currentTier - 1) * 2).coerceIn(10, 18)
+        val skill = staircase.effectiveSkillLevel
+        val isPartB = modeId == "tmt_b" || (modeId == "adaptive" && skill >= 3.0f)
+        val count = DifficultyCurves.bandedInt(
+            skill,
+            floatArrayOf(2.0f, 3.5f, 5.0f, 6.5f, 8.0f, 9.5f, 11.5f),
+            intArrayOf(8, 10, 12, 14, 16, 18, 20, 22),
+        )
         val labels = if (isPartB) {
             buildList {
                 var num = 1
@@ -133,7 +140,11 @@ private class VelocityGridController(
             (1..count).map { "$it" }
         }
 
-        val speed = if (modeId == "static_a") 0f else (0.015f + staircase.difficultyFactor * 0.045f)
+        val speed = if (modeId == "static_a") {
+            0f
+        } else {
+            DifficultyCurves.asymptoticApproach(skill, start = 0.008f, ceiling = 0.075f, halfLifeLevels = 5.5f)
+        }
         val positions = mutableListOf<Pair<Float, Float>>()
         val nodes = labels.mapIndexed { idx, lbl ->
             var x: Float
@@ -197,7 +208,6 @@ private class VelocityGridController(
         if (tapped.id == current.nextIndex) {
             sensory.onTone(current.nextIndex % 10)
             lastTapMs = now
-            staircase.recordTrial(true)
             trials.add(
                 TrialEvent(
                     isCorrect = true,
@@ -224,7 +234,6 @@ private class VelocityGridController(
         } else {
             errors++
             sensory.onError()
-            staircase.recordTrial(false)
             trials.add(
                 TrialEvent(
                     isCorrect = false,
@@ -242,11 +251,13 @@ private class VelocityGridController(
         val state = uiState.value
         val total = state.nodes.size.coerceAtLeast(1)
         val nextLabel = state.nodes.getOrNull(state.nextIndex)?.label ?: "Done"
+        val liveAcc = if (trials.isEmpty()) 100 else ((trials.count { it.isCorrect }.toFloat() / trials.size) * 100f).roundToInt()
         _hudState.value = GameHudState(
             progressLabel = "${state.nextIndex} / $total linked",
             progressFraction = state.nextIndex.toFloat() / total.toFloat(),
             currentTier = staircase.currentTier,
-            accuracyPercent = (staircase.overallAccuracy * 100f).roundToInt(),
+            currentSkillLevel = staircase.skillLevel,
+            accuracyPercent = liveAcc,
             statusHint = "Find next: $nextLabel",
         )
     }
@@ -255,11 +266,23 @@ private class VelocityGridController(
         isRunning = false
         val total = uiState.value.nodes.size
         val acc = (total.toFloat() / (total + errors).coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
+        val medRt = TelemetryCalculator.medianReactionTimeMs(trials)
+        val targetNodeRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 1500L, floorMs = 450L, halfLifeLevels = 5.5f)
+        // Evaluate board completion once (rather than per tap) to prevent single-run tier inflation
+        val cleanRun = errors <= 1
+        repeat(if (cleanRun) 3 else 1) {
+            staircase.recordTrial(
+                isCorrect = cleanRun,
+                reactionTimeMs = medRt,
+                targetRtMs = targetNodeRt,
+                weight = if (cleanRun) 1.5f else 1.2f,
+            )
+        }
         _summary.value = GameSummary(
             gameId = GameId.VELOCITY_GRID,
             modeLabel = if (uiState.value.isPartB) "Dynamic TMT-B" else "TMT-A Search",
             accuracy = acc,
-            medianRtMs = TelemetryCalculator.medianReactionTimeMs(trials),
+            medianRtMs = medRt,
             endTier = staircase.currentTier,
             trials = trials.toList(),
             customMetricLabel = "Mistakes",
@@ -279,6 +302,17 @@ class VelocityGridPlugin @Inject constructor() : BrainGamePlugin {
         GameModeOption("tmt_b", "Dynamic TMT-B", "Drifting alternating number-letter trail (1 → A → 2 → B)."),
         GameModeOption("static_a", "Classic TMT-A", "Static numeric grid search (1 → 2 → 3 → ...)."),
     )
+
+    override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
+        val count = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(2.0f, 3.5f, 5.0f, 6.5f, 8.0f, 9.5f, 11.5f), intArrayOf(8, 10, 12, 14, 16, 18, 20, 22))
+        val drift = if (modeId == "static_a") "Static" else "${(DifficultyCurves.asymptoticApproach(skillLevel, 0.008f, 0.075f, 5.5f) * 1000f).roundToInt()} u/s"
+        val pace = DifficultyCurves.asymptoticDecayMs(skillLevel, 1500L, 450L, 5.5f)
+        return listOf(
+            ParameterStat("Nodes", "$count"),
+            ParameterStat("Drift", drift),
+            ParameterStat("Target pace", "$pace ms"),
+        )
+    }
 
     @Composable
     override fun CardPreviewGlyph(modifier: Modifier) {

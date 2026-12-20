@@ -25,6 +25,7 @@ import com.evertrail.mindy.core.designsystem.MindyColors
 import com.evertrail.mindy.core.designsystem.ObsidianCard
 import com.evertrail.mindy.core.neuro.AdaptiveStaircase
 import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.neuro.GameId
 import com.evertrail.mindy.core.neuro.TelemetryCalculator
 import com.evertrail.mindy.core.neuro.TrialEvent
@@ -34,6 +35,7 @@ import com.evertrail.mindy.engine.gamehost.GameController
 import com.evertrail.mindy.engine.gamehost.GameHudState
 import com.evertrail.mindy.engine.gamehost.GameModeOption
 import com.evertrail.mindy.engine.gamehost.GameSummary
+import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -96,19 +98,29 @@ private class MultiMatchController(
     private fun thirdFor(a: Int, b: Int): Int = if (a == b) a else 3 - a - b
 
     private fun generateBoard(): List<SetCard> {
+        val skill = staircase.effectiveSkillLevel
+        val cardCount = DifficultyCurves.bandedInt(skill, floatArrayOf(2.8f, 7.2f), intArrayOf(6, 9, 12))
+        val twoAttrOnly = skill < 2.2f
         val deck = mutableSetOf<SetCard>()
+        fun randomCard(): SetCard = SetCard(
+            shape = Random.nextInt(3),
+            color = Random.nextInt(3),
+            count = if (twoAttrOnly) 0 else Random.nextInt(3),
+        )
         // Deterministically plant at least 1 guaranteed valid triad!
-        val c1 = SetCard(Random.nextInt(3), Random.nextInt(3), Random.nextInt(3))
-        var c2 = SetCard(Random.nextInt(3), Random.nextInt(3), Random.nextInt(3))
-        while (c2 == c1) c2 = SetCard(Random.nextInt(3), Random.nextInt(3), Random.nextInt(3))
+        val c1 = randomCard()
+        var c2 = randomCard()
+        while (c2 == c1) c2 = randomCard()
         val c3 = SetCard(
             shape = thirdFor(c1.shape, c2.shape),
             color = thirdFor(c1.color, c2.color),
             count = thirdFor(c1.count, c2.count),
         )
         deck.add(c1); deck.add(c2); deck.add(c3)
-        while (deck.size < 9) {
-            deck.add(SetCard(Random.nextInt(3), Random.nextInt(3), Random.nextInt(3)))
+        var guard = 0
+        while (deck.size < cardCount && guard < 120) {
+            guard++
+            deck.add(randomCard())
         }
         return deck.shuffled()
     }
@@ -136,7 +148,8 @@ private class MultiMatchController(
             val valid = isValidSet(picked[0], picked[1], picked[2])
             val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - boardStartMs, baselineLatencyMs)
             if (valid) sensory.onHit() else sensory.onError()
-            staircase.recordTrial(valid)
+            val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 11000L, floorMs = 3400L, halfLifeLevels = 5.5f)
+            staircase.recordTrial(valid, reactionTimeMs = rt, targetRtMs = targetRt, weight = 1.4f)
             trials.add(TrialEvent(isCorrect = valid, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
             uiState.value = state.copy(selected = nextSel, lastValid = valid, locked = valid)
             if (valid) {
@@ -187,8 +200,19 @@ class MultiMatchPlugin @Inject constructor() : BrainGamePlugin {
     override val instructionSummary =
         "Select 3 cards forming a valid Triad: for SHAPE, COLOR, and COUNT independently, all 3 cards must be either IDENTICAL or ALL DIFFERENT."
     override val modes = listOf(
-        GameModeOption("triad", "Multi-Attribute Triads", "Guaranteed solvable 9-card relational boards."),
+        GameModeOption("triad", "Multi-Attribute Triads", "Guaranteed solvable 6→12-card relational boards."),
     )
+
+    override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
+        val cards = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(2.8f, 7.2f), intArrayOf(6, 9, 12))
+        val traits = if (skillLevel < 2.2f) "2 traits" else "3 traits"
+        val paceSec = DifficultyCurves.asymptoticDecayMs(skillLevel, 11000L, 3400L, 5.5f) / 1000f
+        return listOf(
+            ParameterStat("Board", "$cards cards"),
+            ParameterStat("Complexity", traits),
+            ParameterStat("Target pace", "${"%.1f".format(paceSec)}s"),
+        )
+    }
 
     @Composable
     override fun CardPreviewGlyph(modifier: Modifier) {
@@ -235,7 +259,8 @@ class MultiMatchPlugin @Inject constructor() : BrainGamePlugin {
                             .padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        for (r in 0..2) {
+                        val rows = ((state.cards.size + 2) / 3).coerceAtLeast(2)
+                        for (r in 0 until rows) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()

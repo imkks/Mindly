@@ -43,6 +43,7 @@ import com.evertrail.mindy.core.designsystem.MindyColors
 import com.evertrail.mindy.core.designsystem.MindyDisplayFont
 import com.evertrail.mindy.core.neuro.AdaptiveStaircase
 import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.neuro.GameId
 import com.evertrail.mindy.core.neuro.TelemetryCalculator
 import com.evertrail.mindy.core.neuro.TrialEvent
@@ -52,6 +53,7 @@ import com.evertrail.mindy.engine.gamehost.GameController
 import com.evertrail.mindy.engine.gamehost.GameHudState
 import com.evertrail.mindy.engine.gamehost.GameModeOption
 import com.evertrail.mindy.engine.gamehost.GameSummary
+import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -127,22 +129,25 @@ private class MemoryMatrixController(
 
     private fun runTrial(trialNum: Int) {
         trialJob?.cancel()
-        val tier = staircase.currentTier
-        val dim = when {
-            tier <= 2 -> 3
-            tier <= 4 -> 4
-            tier <= 6 -> 5
-            else -> 6
-        }
+        val skill = staircase.effectiveSkillLevel
+        val dim = DifficultyCurves.bandedInt(skill, floatArrayOf(2.8f, 5.2f, 8.0f), intArrayOf(3, 4, 5, 6))
         val cellCount = dim * dim
-        val span = (3 + (tier - 1) / 1).coerceIn(3, minOf(9, cellCount / 2))
-        val useDecoys = modeId == "gating" || tier >= 3
-        val decoyCount = if (useDecoys) (1 + tier / 4).coerceIn(1, 3) else 0
+        val span = DifficultyCurves.bandedInt(
+            skill,
+            floatArrayOf(2.0f, 3.3f, 4.6f, 6.0f, 7.4f, 8.8f, 10.2f, 12.0f),
+            intArrayOf(3, 4, 5, 6, 7, 8, 9, 10, 11),
+        ).coerceIn(3, cellCount / 2)
+        val useDecoys = modeId == "gating" || skill >= 3.0f
+        val decoyCount = if (useDecoys) {
+            DifficultyCurves.bandedInt(skill, floatArrayOf(4.0f, 7.0f, 10.0f), intArrayOf(1, 2, 3, 4))
+        } else {
+            0
+        }
 
         val shuffled = (0 until cellCount).shuffled()
         val targets = shuffled.take(span).toSet()
         val decoys = shuffled.drop(span).take(decoyCount).toSet()
-        val encodeMs = (1900L - (tier * 70L)).coerceIn(1150L, 1900L)
+        val encodeMs = DifficultyCurves.asymptoticDecayMs(skill, startMs = 2200L, floorMs = 750L, halfLifeLevels = 5.5f)
 
         _state.value = MemoryMatrixState(
             gridDim = dim,
@@ -276,6 +281,21 @@ class MemoryMatrixPlugin @Inject constructor() : BrainGamePlugin {
         GameModeOption("standard", "Adaptive Matrix", "Scales from 3×3 to 6×6 with DLPFC decoys at higher tiers."),
         GameModeOption("gating", "DLPFC Gating", "Always includes coral decoy tiles to train selective encoding."),
     )
+
+    override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
+        val dim = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(2.8f, 5.2f, 8.0f), intArrayOf(3, 4, 5, 6))
+        val span = DifficultyCurves.bandedInt(
+            skillLevel,
+            floatArrayOf(2.0f, 3.3f, 4.6f, 6.0f, 7.4f, 8.8f, 10.2f, 12.0f),
+            intArrayOf(3, 4, 5, 6, 7, 8, 9, 10, 11),
+        ).coerceIn(3, (dim * dim) / 2)
+        val encodeMs = DifficultyCurves.asymptoticDecayMs(skillLevel, 2200L, 750L, 5.5f)
+        return listOf(
+            ParameterStat("Grid", "${dim}×$dim"),
+            ParameterStat("Span", "$span tiles"),
+            ParameterStat("Encode", "$encodeMs ms"),
+        )
+    }
 
     @Composable
     override fun CardPreviewGlyph(modifier: Modifier) {

@@ -23,6 +23,7 @@ import com.evertrail.mindy.core.designsystem.MindyColors
 import com.evertrail.mindy.core.designsystem.MindyPrimaryButton
 import com.evertrail.mindy.core.neuro.AdaptiveStaircase
 import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.neuro.GameId
 import com.evertrail.mindy.core.neuro.TelemetryCalculator
 import com.evertrail.mindy.core.neuro.TrialEvent
@@ -32,6 +33,7 @@ import com.evertrail.mindy.engine.gamehost.GameController
 import com.evertrail.mindy.engine.gamehost.GameHudState
 import com.evertrail.mindy.engine.gamehost.GameModeOption
 import com.evertrail.mindy.engine.gamehost.GameSummary
+import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -97,6 +99,24 @@ private class LogicThreadController(
             explanation = "A and B both lie, so C is truthful.",
         ),
     )
+    private val starterPuzzles = listOf(
+        KnightPuzzle(
+            statements = listOf("Node A" to "\"B tells the truth.\"", "Node B" to "\"A is lying.\""),
+            solution = listOf(false, true),
+            explanation = "If A lied, B is truthful (and correctly says A lies).",
+        ),
+        KnightPuzzle(
+            statements = listOf("Node A" to "\"We are both lying.\"", "Node B" to "\"A is lying.\""),
+            solution = listOf(false, true),
+            explanation = "Nobody can truthfully say they lie; so A lies and B is truthful.",
+        ),
+        KnightPuzzle(
+            statements = listOf("Node A" to "\"B is lying.\"", "Node B" to "\"A and B are the same type.\""),
+            solution = listOf(true, false),
+            explanation = "A tells the truth that B lies, making B's sameness claim false.",
+        ),
+    )
+    private var activePuzzles: List<KnightPuzzle> = puzzles
     private var idx = 0
     private var startMs = 0L
     private val trials = mutableListOf<TrialEvent>()
@@ -112,6 +132,12 @@ private class LogicThreadController(
     override fun start() {
         idx = 0
         trials.clear()
+        val skill = staircase.skillLevel
+        activePuzzles = when {
+            skill < 2.2f -> starterPuzzles + puzzles.take(2)
+            skill < 5.0f -> puzzles.take(5)
+            else -> puzzles.shuffled()
+        }
         loadPuzzle()
     }
 
@@ -120,15 +146,16 @@ private class LogicThreadController(
     override fun stop() { scope.cancel() }
 
     private fun loadPuzzle() {
-        if (idx >= puzzles.size) {
+        if (idx >= activePuzzles.size) {
             finishSession()
             return
         }
+        val cur = activePuzzles[idx]
         startMs = System.currentTimeMillis()
-        uiState.value = LogicThreadUiState(puzzle = puzzles[idx], toggles = listOf(true, true, true))
+        uiState.value = LogicThreadUiState(puzzle = cur, toggles = List(cur.statements.size) { true })
         _hudState.value = GameHudState(
-            progressLabel = "Deduction ${idx + 1} / ${puzzles.size}",
-            progressFraction = idx.toFloat() / puzzles.size.toFloat(),
+            progressLabel = "Deduction ${idx + 1} / ${activePuzzles.size}",
+            progressFraction = idx.toFloat() / activePuzzles.size.toFloat(),
             currentTier = staircase.currentTier,
             accuracyPercent = (staircase.overallAccuracy * 100f).roundToInt(),
             statusHint = "Tap each node to toggle TRUTH / LIE, then Verify",
@@ -150,7 +177,8 @@ private class LogicThreadController(
         val correct = state.toggles == state.puzzle.solution
         val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - startMs, baselineLatencyMs)
         if (correct) sensory.onHit() else sensory.onError()
-        staircase.recordTrial(correct)
+        val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 15000L, floorMs = 5200L, halfLifeLevels = 5.5f)
+        staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt, weight = 1.4f)
         trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
         uiState.value = state.copy(
             locked = true,
@@ -173,7 +201,7 @@ private class LogicThreadController(
             endTier = staircase.currentTier,
             trials = trials.toList(),
             customMetricLabel = "Threads Resolved",
-            customMetricValue = "${trials.count { it.isCorrect }} / ${puzzles.size}",
+            customMetricValue = "${trials.count { it.isCorrect }} / ${activePuzzles.size}",
         )
     }
 }
@@ -186,8 +214,17 @@ class LogicThreadPlugin @Inject constructor() : BrainGamePlugin {
     override val instructionSummary =
         "Every node either ALWAYS tells the truth or ALWAYS lies. Tap each node to toggle your hypothesis (TRUTH / LIE) until zero contradictions remain."
     override val modes = listOf(
-        GameModeOption("knights", "Hypothesis Toggle", "6 mathematically unique 3-node deduction threads."),
+        GameModeOption("knights", "Hypothesis Toggle", "Mathematically unique 2→3-node deduction threads."),
     )
+
+    override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
+        val nodes = if (skillLevel < 2.2f) "2–3 nodes" else "3 nodes"
+        val paceSec = DifficultyCurves.asymptoticDecayMs(skillLevel, 15000L, 5200L, 5.5f) / 1000f
+        return listOf(
+            ParameterStat("Statements", nodes),
+            ParameterStat("Target pace", "${"%.1f".format(paceSec)}s"),
+        )
+    }
 
     @Composable
     override fun CardPreviewGlyph(modifier: Modifier) {

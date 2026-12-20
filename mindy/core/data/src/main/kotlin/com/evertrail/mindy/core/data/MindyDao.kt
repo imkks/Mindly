@@ -35,6 +35,9 @@ interface MindyDao {
     @Query("SELECT currentTier FROM game_tiers WHERE gameId = :gameId")
     suspend fun getTier(gameId: String): Int?
 
+    @Query("SELECT * FROM game_tiers WHERE gameId = :gameId LIMIT 1")
+    suspend fun getTierEntity(gameId: String): GameTierEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertTier(tier: GameTierEntity)
 

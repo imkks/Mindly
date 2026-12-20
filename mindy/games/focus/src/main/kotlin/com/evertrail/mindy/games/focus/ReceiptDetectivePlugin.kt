@@ -28,6 +28,7 @@ import com.evertrail.mindy.core.designsystem.MindyPrimaryButton
 import com.evertrail.mindy.core.designsystem.ObsidianCard
 import com.evertrail.mindy.core.neuro.AdaptiveStaircase
 import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.neuro.GameId
 import com.evertrail.mindy.core.neuro.TelemetryCalculator
 import com.evertrail.mindy.core.neuro.TrialEvent
@@ -37,6 +38,7 @@ import com.evertrail.mindy.engine.gamehost.GameController
 import com.evertrail.mindy.engine.gamehost.GameHudState
 import com.evertrail.mindy.engine.gamehost.GameModeOption
 import com.evertrail.mindy.engine.gamehost.GameSummary
+import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -96,11 +98,14 @@ private class ReceiptDetectiveController(
             return
         }
         currentReceipt++
-        val count = if (staircase.currentTier >= 4) 5 else 4
+        val skill = staircase.effectiveSkillLevel
+        val count = DifficultyCurves.bandedInt(skill, floatArrayOf(2.5f, 4.8f, 7.2f, 9.5f), intArrayOf(3, 4, 5, 6, 7))
+        val maxQty = if (skill < 3.0f) 4 else if (skill < 6.5f) 6 else 8
+        val maxPrice = if (skill < 3.0f) 12 else if (skill < 7.0f) 19 else 29
         val picked = itemNames.shuffled().take(count)
         val lines = picked.map { name ->
-            val qty = Random.nextInt(1, 5)
-            val price = Random.nextInt(3, 18)
+            val qty = Random.nextInt(1, maxQty)
+            val price = Random.nextInt(2, maxPrice)
             LedgerLine(name, qty, price, qty * price)
         }.toMutableList()
 
@@ -110,15 +115,17 @@ private class ReceiptDetectiveController(
         var errIdx: Int? = null
 
         if (hasError) {
-            if (Random.nextFloat() < 0.68f) {
+            // Subtle ±1..2 errors at higher skill vs obvious ±3..6 errors early on
+            val deltas = if (skill >= 5.0f) listOf(-2, -1, 1, 2) else listOf(-5, -4, -3, 3, 4, 5)
+            if (Random.nextFloat() < 0.65f) {
                 val idx = Random.nextInt(lines.size)
-                val delta = listOf(-4, -3, -2, 2, 3, 5).random()
+                val delta = deltas.random()
                 val bad = (lines[idx].shownTotal + delta).coerceAtLeast(1)
                 lines[idx] = lines[idx].copy(shownTotal = bad)
                 shownTotal = lines.sumOf { it.shownTotal }
                 errIdx = idx
             } else {
-                val delta = listOf(-5, -3, -2, 2, 4, 6).random()
+                val delta = deltas.random()
                 shownTotal = (trueTotal + delta).coerceAtLeast(1)
                 errIdx = -2
             }
@@ -135,7 +142,8 @@ private class ReceiptDetectiveController(
         val correct = index == state.errorLineIndex
         val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - startMs, baselineLatencyMs)
         if (correct) sensory.onHit() else sensory.onError()
-        staircase.recordTrial(correct)
+        val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 12000L, floorMs = 4500L, halfLifeLevels = 6.0f)
+        staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt, weight = 1.25f)
         trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
         uiState.value = state.copy(locked = true, pickedIndex = index)
         updateHud(if (correct) "Verified accurately!" else "Missed billing discrepancy")
@@ -179,6 +187,15 @@ class ReceiptDetectivePlugin @Inject constructor() : BrainGamePlugin {
     override val modes = listOf(
         GameModeOption("audit", "Ledger Audit", "Procedural arithmetic & grand-total verification."),
     )
+
+    override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
+        val lines = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(2.5f, 4.8f, 7.2f, 9.5f), intArrayOf(3, 4, 5, 6, 7))
+        val subtlety = if (skillLevel >= 5.0f) "±$1–2" else "±$3–5"
+        return listOf(
+            ParameterStat("Line items", "$lines"),
+            ParameterStat("Error margin", subtlety),
+        )
+    }
 
     @Composable
     override fun CardPreviewGlyph(modifier: Modifier) {

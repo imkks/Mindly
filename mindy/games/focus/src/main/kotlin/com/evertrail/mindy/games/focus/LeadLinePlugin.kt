@@ -23,6 +23,7 @@ import com.evertrail.mindy.core.designsystem.MindyColors
 import com.evertrail.mindy.core.designsystem.ObsidianCard
 import com.evertrail.mindy.core.neuro.AdaptiveStaircase
 import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.neuro.GameId
 import com.evertrail.mindy.core.neuro.TrialEvent
 import com.evertrail.mindy.core.sensory.SensoryBridge
@@ -31,6 +32,7 @@ import com.evertrail.mindy.engine.gamehost.GameController
 import com.evertrail.mindy.engine.gamehost.GameHudState
 import com.evertrail.mindy.engine.gamehost.GameModeOption
 import com.evertrail.mindy.engine.gamehost.GameSummary
+import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -97,14 +99,17 @@ private class LeadLineController(
         if (!isRunning || isPaused) return
         val dt = dtSec.coerceIn(0f, 0.05f)
         elapsed += dt
-        val speed = 0.85f + staircase.difficultyFactor * 0.65f
-        val leftX = 0.25f + 0.14f * sin(elapsed * speed * 1.3f)
-        val rightX = 0.75f + 0.14f * sin(elapsed * speed * 1.7f + 1.4f)
+        val skill = staircase.effectiveSkillLevel
+        val speed = DifficultyCurves.asymptoticApproach(skill, start = 0.60f, ceiling = 1.85f, halfLifeLevels = 5.5f)
+        val laneTol = DifficultyCurves.asymptoticApproach(skill, start = 0.130f, ceiling = 0.068f, halfLifeLevels = 6.0f)
+        val divergence = DifficultyCurves.asymptoticApproach(skill, start = 1.45f, ceiling = 2.05f, halfLifeLevels = 6.0f)
+        val leftX = 0.25f + 0.14f * sin(elapsed * speed * 1.25f)
+        val rightX = 0.75f + 0.14f * sin(elapsed * speed * divergence + 1.4f)
 
         val lThumb = uiState.value.leftThumbX
         val rThumb = uiState.value.rightThumbX
-        val lOk = lThumb != null && abs(lThumb - leftX) <= 0.10f
-        val rOk = rThumb != null && abs(rThumb - rightX) <= 0.10f
+        val lOk = lThumb != null && abs(lThumb - leftX) <= laneTol
+        val rOk = rThumb != null && abs(rThumb - rightX) <= laneTol
         val bothOk = lOk && rOk
         if (bothOk) goodSec += dt else if (lOk || rOk) goodSec += dt * 0.45f
 
@@ -160,6 +165,15 @@ class LeadLinePlugin @Inject constructor() : BrainGamePlugin {
     override val modes = listOf(
         GameModeOption("bimanual", "Two-Thumb Tracking", "Independent dual-axis divided attention."),
     )
+
+    override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
+        val speed = DifficultyCurves.asymptoticApproach(skillLevel, 0.60f, 1.85f, 5.5f)
+        val tolPct = (DifficultyCurves.asymptoticApproach(skillLevel, 0.130f, 0.068f, 6.0f) * 100f).roundToInt()
+        return listOf(
+            ParameterStat("Wave speed", "${"%.2f".format(speed)}×"),
+            ParameterStat("Lane width", "±$tolPct%"),
+        )
+    }
 
     @Composable
     override fun CardPreviewGlyph(modifier: Modifier) {

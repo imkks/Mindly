@@ -29,6 +29,7 @@ import com.evertrail.mindy.core.designsystem.MindyColors
 import com.evertrail.mindy.core.designsystem.ObsidianCard
 import com.evertrail.mindy.core.neuro.AdaptiveStaircase
 import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.neuro.GameId
 import com.evertrail.mindy.core.neuro.TelemetryCalculator
 import com.evertrail.mindy.core.neuro.TrialEvent
@@ -38,6 +39,7 @@ import com.evertrail.mindy.engine.gamehost.GameController
 import com.evertrail.mindy.engine.gamehost.GameHudState
 import com.evertrail.mindy.engine.gamehost.GameModeOption
 import com.evertrail.mindy.engine.gamehost.GameSummary
+import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -112,8 +114,9 @@ private class FlashTapController(
             return
         }
         currentTrial++
-        val count = (2 + (staircase.currentTier + 1) / 2).coerceIn(2, 6)
-        val exposure = (340L - (staircase.currentTier - 1) * 28L).coerceIn(90L, 340L)
+        val skill = staircase.effectiveSkillLevel
+        val count = DifficultyCurves.bandedInt(skill, floatArrayOf(2.2f, 4.2f, 6.2f, 8.2f, 10.5f), intArrayOf(2, 3, 4, 5, 6, 7))
+        val exposure = DifficultyCurves.asymptoticDecayMs(skill, startMs = 460L, floorMs = 60L, halfLifeLevels = 5.0f)
         val targets = (0 until 16).shuffled().take(count).toSet()
 
         uiState.value = FlashTapUiState(phase = FlashPhase.WAIT, targets = targets, exposureMs = exposure)
@@ -147,7 +150,8 @@ private class FlashTapController(
             } else {
                 sensory.onError()
             }
-            staircase.recordTrial(correct)
+            val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 2400L, floorMs = 850L, halfLifeLevels = 6.0f)
+            staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt)
             trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
             uiState.value = uiState.value.copy(phase = FlashPhase.FEEDBACK, selected = nextSelected)
             updateHud(if (correct) "Crisp snapshot!" else "Missed target location")
@@ -191,8 +195,17 @@ class FlashTapPlugin @Inject constructor() : BrainGamePlugin {
     override val instructionSummary =
         "Cyan targets briefly flash across the 4×4 obsidian grid. Hold the silhouette in iconic memory and tap every flashed tile as quickly as possible."
     override val modes = listOf(
-        GameModeOption("standard", "Iconic Snapshot", "Adaptive exposure (340 ms → 90 ms) and target count."),
+        GameModeOption("standard", "Iconic Snapshot", "Adaptive exposure (460 ms → 60 ms) and target count."),
     )
+
+    override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
+        val count = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(2.2f, 4.2f, 6.2f, 8.2f, 10.5f), intArrayOf(2, 3, 4, 5, 6, 7))
+        val exposure = DifficultyCurves.asymptoticDecayMs(skillLevel, 460L, 60L, 5.0f)
+        return listOf(
+            ParameterStat("Targets", "$count tiles"),
+            ParameterStat("Exposure", "$exposure ms"),
+        )
+    }
 
     @Composable
     override fun CardPreviewGlyph(modifier: Modifier) {

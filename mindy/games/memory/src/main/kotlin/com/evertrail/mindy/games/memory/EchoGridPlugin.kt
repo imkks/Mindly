@@ -40,6 +40,7 @@ import com.evertrail.mindy.core.designsystem.ObsidianCard
 import com.evertrail.mindy.core.designsystem.rememberReducedMotion
 import com.evertrail.mindy.core.neuro.AdaptiveStaircase
 import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.neuro.GameId
 import com.evertrail.mindy.core.neuro.TelemetryCalculator
 import com.evertrail.mindy.core.neuro.TrialEvent
@@ -49,6 +50,7 @@ import com.evertrail.mindy.engine.gamehost.GameController
 import com.evertrail.mindy.engine.gamehost.GameHudState
 import com.evertrail.mindy.engine.gamehost.GameModeOption
 import com.evertrail.mindy.engine.gamehost.GameSummary
+import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -86,9 +88,11 @@ private class EchoGridController(
     private val baselineLatencyMs: Long,
 ) : GameController {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val isDual = modeId != "spatial_only"
-    private val nLevel = if (staircase.currentTier >= 4) 3 else 2
-    private val totalSteps = 16 + nLevel
+    private var isDual = modeId != "spatial_only" && staircase.startSkillLevel >= 1.8f
+    private var nLevel = DifficultyCurves.bandedInt(staircase.startSkillLevel, floatArrayOf(3.2f, 6.2f, 9.2f, 12.2f), intArrayOf(1, 2, 3, 4, 5))
+    private var totalSteps = 15 + nLevel
+    private var stepVisibleMs = DifficultyCurves.asymptoticDecayMs(staircase.startSkillLevel, startMs = 950L, floorMs = 520L, halfLifeLevels = 6.0f)
+    private var stepInterMs = DifficultyCurves.asymptoticDecayMs(staircase.startSkillLevel, startMs = 1650L, floorMs = 820L, halfLifeLevels = 5.5f)
     private val symbols = listOf("C", "D", "E", "G", "A", "H")
     private val sequence = mutableListOf<NBackStep>()
     private val trials = mutableListOf<TrialEvent>()
@@ -110,6 +114,13 @@ private class EchoGridController(
     val uiState = MutableStateFlow(EchoGridUiState(nLevel = nLevel, isDualMode = isDual, totalSteps = totalSteps))
 
     override fun start() {
+        val skill = staircase.skillLevel
+        isDual = modeId != "spatial_only" && skill >= 1.8f
+        nLevel = DifficultyCurves.bandedInt(skill, floatArrayOf(3.2f, 6.2f, 9.2f, 12.2f), intArrayOf(1, 2, 3, 4, 5))
+        totalSteps = 15 + nLevel
+        stepVisibleMs = DifficultyCurves.asymptoticDecayMs(skill, startMs = 950L, floorMs = 520L, halfLifeLevels = 6.0f)
+        stepInterMs = DifficultyCurves.asymptoticDecayMs(skill, startMs = 1650L, floorMs = 820L, halfLifeLevels = 5.5f)
+        uiState.value = EchoGridUiState(nLevel = nLevel, isDualMode = isDual, totalSteps = totalSteps)
         trials.clear()
         sequence.clear()
         stepIdx = -1
@@ -134,11 +145,15 @@ private class EchoGridController(
     }
 
     private fun generateSequence() {
+        val lureChance = if (staircase.skillLevel < 3.5f) 0f else DifficultyCurves.asymptoticApproach(staircase.skillLevel - 2.5f, 0.08f, 0.28f, 5.0f)
         for (i in 0 until totalSteps) {
-            val pos = if (i >= nLevel && Random.nextFloat() < 0.34f) {
-                sequence[i - nLevel].position
-            } else {
-                Random.nextInt(9)
+            val pos = when {
+                i >= nLevel && Random.nextFloat() < 0.34f -> sequence[i - nLevel].position
+                nLevel >= 2 && i >= nLevel + 1 && Random.nextFloat() < lureChance -> {
+                    val lurePos = sequence[i - nLevel + 1].position
+                    if (lurePos != sequence[i - nLevel].position) lurePos else Random.nextInt(9)
+                }
+                else -> Random.nextInt(9)
             }
             val sym = if (i >= nLevel && Random.nextFloat() < 0.34f) {
                 sequence[i - nLevel].symbolIndex
@@ -177,9 +192,9 @@ private class EchoGridController(
                     else "Match $nLevel steps back!"
                 )
 
-                delay(900L)
+                delay(stepVisibleMs)
                 uiState.value = uiState.value.copy(isStimulusVisible = false, activePosition = null)
-                delay(1450L)
+                delay(stepInterMs)
 
                 if (stepIdx >= nLevel) {
                     evaluateStep(stepIdx)
@@ -269,9 +284,21 @@ class EchoGridPlugin @Inject constructor() : BrainGamePlugin {
     override val instructionSummary =
         "Watch glowing tiles on the 3×3 grid and listen to each chime. Tap POSITION if the tile matches N steps ago, and SOUND if the chime/letter matches N steps ago."
     override val modes = listOf(
-        GameModeOption("dual", "Dual N-Back", "Simultaneous tile position + pentatonic sound/letter stream."),
+        GameModeOption("dual", "Dual N-Back", "Starts at 1-Back and scales smoothly into Dual 2→5-Back."),
         GameModeOption("spatial_only", "Spatial N-Back", "Single-channel position recall (quiet environments)."),
     )
+
+    override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
+        val dual = modeId != "spatial_only" && skillLevel >= 1.8f
+        val n = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(3.2f, 6.2f, 9.2f, 12.2f), intArrayOf(1, 2, 3, 4, 5))
+        val cycleMs = DifficultyCurves.asymptoticDecayMs(skillLevel, 950L, 520L, 6.0f) +
+            DifficultyCurves.asymptoticDecayMs(skillLevel, 1650L, 820L, 5.5f)
+        return listOf(
+            ParameterStat("Span", "$n-Back"),
+            ParameterStat("Channels", if (dual) "Dual" else "Spatial"),
+            ParameterStat("Step pace", "${"%.1f".format(cycleMs / 1000f)}s"),
+        )
+    }
 
     @Composable
     override fun CardPreviewGlyph(modifier: Modifier) {

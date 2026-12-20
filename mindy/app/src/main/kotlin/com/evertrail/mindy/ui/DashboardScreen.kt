@@ -53,6 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.evertrail.mindy.core.data.MemoryThreadEntity
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.designsystem.CircularGlassIconButton
 import com.evertrail.mindy.core.designsystem.GameIconCatalog
 import com.evertrail.mindy.core.designsystem.HabitCalendarStrip
@@ -855,7 +856,7 @@ private fun DomainIndexRow(
             )
             Text(
                 text = if (metrics.isCalibrated) {
-                    "Tier ${metrics.currentTier} · Calibrated"
+                    "${DifficultyCurves.formatTierLong(metrics.currentTier)} · Calibrated"
                 } else {
                     "Calibrating ${metrics.calibrationProgress}/5"
                 },

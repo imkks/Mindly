@@ -30,6 +30,7 @@ import com.evertrail.mindy.core.designsystem.MindyColors
 import com.evertrail.mindy.core.designsystem.ObsidianCard
 import com.evertrail.mindy.core.neuro.AdaptiveStaircase
 import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.neuro.GameId
 import com.evertrail.mindy.core.neuro.TelemetryCalculator
 import com.evertrail.mindy.core.neuro.TrialEvent
@@ -39,6 +40,7 @@ import com.evertrail.mindy.engine.gamehost.GameController
 import com.evertrail.mindy.engine.gamehost.GameHudState
 import com.evertrail.mindy.engine.gamehost.GameModeOption
 import com.evertrail.mindy.engine.gamehost.GameSummary
+import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -74,6 +76,8 @@ private class MentalSprintController(
     private val totalTrials = 24
     private var currentTrial = 0
     private var trialStartMs = 0L
+    private var lastRule: SprintRule? = null
+    private var trialsOnCurrentRule = 0
     private val trials = mutableListOf<TrialEvent>()
 
     private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier))
@@ -86,6 +90,8 @@ private class MentalSprintController(
 
     override fun start() {
         currentTrial = 0
+        lastRule = null
+        trialsOnCurrentRule = 0
         trials.clear()
         nextTrial()
     }
@@ -99,10 +105,24 @@ private class MentalSprintController(
             finishSession()
             return
         }
-        val blockIdx = (currentTrial / 4) % SprintRule.entries.size
-        val isSwitch = currentTrial > 0 && currentTrial % 4 == 0
-        if (isSwitch) sensory.onRuleShift()
-        val rule = SprintRule.entries[blockIdx]
+        val skill = staircase.effectiveSkillLevel
+        val activeRules = DifficultyCurves.bandedInt(skill, floatArrayOf(2.2f, 4.2f), intArrayOf(2, 3, 4))
+        val pool = SprintRule.entries.take(activeRules)
+        val blockLen = DifficultyCurves.bandedInt(skill, floatArrayOf(2.5f, 5.2f, 8.2f), intArrayOf(5, 4, 2, 1))
+        val rule = if (lastRule == null || lastRule !in pool) {
+            pool.first()
+        } else if (trialsOnCurrentRule >= blockLen) {
+            pool.filter { it != lastRule }.random()
+        } else {
+            lastRule!!
+        }
+        val isSwitch = lastRule != null && rule != lastRule
+        if (isSwitch) {
+            sensory.onRuleShift()
+            trialsOnCurrentRule = 0
+        }
+        lastRule = rule
+        trialsOnCurrentRule++
         currentTrial++
 
         val nextState = when (rule) {
@@ -142,7 +162,8 @@ private class MentalSprintController(
         val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - trialStartMs, baselineLatencyMs)
         val correct = userLeft == state.expectedLeft
         if (correct) sensory.onHit() else sensory.onError()
-        staircase.recordTrial(correct)
+        val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 2000L, floorMs = 580L, halfLifeLevels = 5.5f)
+        staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt)
         trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, isSwitchTrial = state.isSwitchTrial, difficultyTier = staircase.currentTier))
         nextTrial()
     }
@@ -172,6 +193,17 @@ class MentalSprintPlugin @Inject constructor() : BrainGamePlugin {
     override val modes = listOf(
         GameModeOption("medley", "4-Rule Gauntlet", "Measures global mixing cost across diverse executive tasks."),
     )
+
+    override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
+        val rules = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(2.2f, 4.2f), intArrayOf(2, 3, 4))
+        val block = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(2.5f, 5.2f, 8.2f), intArrayOf(5, 4, 2, 1))
+        val pace = DifficultyCurves.asymptoticDecayMs(skillLevel, 2000L, 580L, 5.5f)
+        return listOf(
+            ParameterStat("Active rules", "$rules"),
+            ParameterStat("Shift every", if (block == 1) "Every trial" else "$block trials"),
+            ParameterStat("Target pace", "$pace ms"),
+        )
+    }
 
     @Composable
     override fun CardPreviewGlyph(modifier: Modifier) {

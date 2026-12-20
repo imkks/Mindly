@@ -28,6 +28,7 @@ import com.evertrail.mindy.core.designsystem.MindyColors
 import com.evertrail.mindy.core.designsystem.ObsidianCard
 import com.evertrail.mindy.core.neuro.AdaptiveStaircase
 import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.neuro.GameId
 import com.evertrail.mindy.core.neuro.TrialEvent
 import com.evertrail.mindy.core.sensory.SensoryBridge
@@ -36,6 +37,7 @@ import com.evertrail.mindy.engine.gamehost.GameController
 import com.evertrail.mindy.engine.gamehost.GameHudState
 import com.evertrail.mindy.engine.gamehost.GameModeOption
 import com.evertrail.mindy.engine.gamehost.GameSummary
+import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -62,11 +64,13 @@ private class TempoBindController(
     private val sensory: SensoryBridge,
 ) : GameController {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val bpm = (86 + (staircase.currentTier - 1) * 4).coerceIn(86, 118)
-    private val beatIntervalSec = 60.0 / bpm
+    private var bpm = DifficultyCurves.asymptoticApproach(staircase.startSkillLevel, start = 80f, ceiling = 136f, halfLifeLevels = 6.0f).roundToInt()
+    private var beatIntervalSec = 60.0 / bpm
     private val guideBeats = 5
-    private val blindBeats = (7 + staircase.currentTier / 2).coerceIn(7, 11)
-    private val totalBeats = guideBeats + blindBeats
+    private var blindBeats = DifficultyCurves.bandedInt(staircase.startSkillLevel, floatArrayOf(2.5f, 5.0f, 7.5f, 10.0f), intArrayOf(5, 7, 9, 11, 13))
+    private var totalBeats = guideBeats + blindBeats
+    private fun currentToleranceMs(): Long =
+        DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 180L, floorMs = 38L, halfLifeLevels = 5.5f)
 
     private var elapsedSec = 0.0
     private var lastCueBeat = -1
@@ -85,6 +89,11 @@ private class TempoBindController(
     val uiState = MutableStateFlow(TempoUiState(bpm = bpm, totalBeats = totalBeats))
 
     override fun start() {
+        bpm = DifficultyCurves.asymptoticApproach(staircase.skillLevel, start = 80f, ceiling = 136f, halfLifeLevels = 6.0f).roundToInt()
+        beatIntervalSec = 60.0 / bpm
+        blindBeats = DifficultyCurves.bandedInt(staircase.skillLevel, floatArrayOf(2.5f, 5.0f, 7.5f, 10.0f), intArrayOf(5, 7, 9, 11, 13))
+        totalBeats = guideBeats + blindBeats
+        uiState.value = TempoUiState(bpm = bpm, totalBeats = totalBeats)
         elapsedSec = 0.0
         lastCueBeat = -1
         blindDriftsMs.clear()
@@ -135,7 +144,8 @@ private class TempoBindController(
         val nearestBeat = beatPos.roundToInt()
         val driftMs = ((beatPos - nearestBeat) * beatIntervalSec * 1000.0).roundToInt().toLong()
         val absDrift = abs(driftMs)
-        val good = absDrift <= 130L
+        val tolerance = currentToleranceMs()
+        val good = absDrift <= tolerance
 
         if (nearestBeat >= guideBeats) {
             blindTaps++
@@ -196,6 +206,17 @@ class TempoBindPlugin @Inject constructor() : BrainGamePlugin {
     override val modes = listOf(
         GameModeOption("continuation", "Blind Continuation", "Haptic + visual sync followed by silent timing hold."),
     )
+
+    override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
+        val bpm = DifficultyCurves.asymptoticApproach(skillLevel, 80f, 136f, 6.0f).roundToInt()
+        val blind = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(2.5f, 5.0f, 7.5f, 10.0f), intArrayOf(5, 7, 9, 11, 13))
+        val tol = DifficultyCurves.asymptoticDecayMs(skillLevel, 180L, 38L, 5.5f)
+        return listOf(
+            ParameterStat("Tempo", "$bpm BPM"),
+            ParameterStat("Blind hold", "$blind beats"),
+            ParameterStat("Tolerance", "±$tol ms"),
+        )
+    }
 
     @Composable
     override fun CardPreviewGlyph(modifier: Modifier) {

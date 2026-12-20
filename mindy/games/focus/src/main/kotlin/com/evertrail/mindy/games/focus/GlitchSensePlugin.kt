@@ -26,6 +26,7 @@ import com.evertrail.mindy.core.designsystem.MindyPrimaryButton
 import com.evertrail.mindy.core.designsystem.ObsidianCard
 import com.evertrail.mindy.core.neuro.AdaptiveStaircase
 import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.neuro.GameId
 import com.evertrail.mindy.core.neuro.TelemetryCalculator
 import com.evertrail.mindy.core.neuro.TrialEvent
@@ -35,6 +36,7 @@ import com.evertrail.mindy.engine.gamehost.GameController
 import com.evertrail.mindy.engine.gamehost.GameHudState
 import com.evertrail.mindy.engine.gamehost.GameModeOption
 import com.evertrail.mindy.engine.gamehost.GameSummary
+import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -109,11 +111,13 @@ private class GlitchSenseController(
             return
         }
         currentBoard++
-        val rows = if (staircase.currentTier >= 4) 4 else 3
+        val skill = staircase.effectiveSkillLevel
+        val rows = DifficultyCurves.bandedInt(skill, floatArrayOf(3.8f, 8.0f), intArrayOf(3, 4, 5))
         val totalCells = 3 * rows
-        val isClean = currentBoard > 1 && Random.nextFloat() < 0.22f
+        val cleanProb = DifficultyCurves.asymptoticApproach(skill, start = 0.15f, ceiling = 0.30f, halfLifeLevels = 6.0f)
+        val isClean = currentBoard > 1 && Random.nextFloat() < cleanProb
         val glitch = if (isClean) null else Random.nextInt(totalCells)
-        val offsetRad = (1.9f - staircase.difficultyFactor * 0.9f).coerceIn(0.85f, 1.9f)
+        val offsetRad = DifficultyCurves.asymptoticApproach(skill, start = 2.1f, ceiling = 0.30f, halfLifeLevels = 5.0f)
 
         boardStartMs = System.currentTimeMillis()
         uiState.value = GlitchUiState(
@@ -146,7 +150,8 @@ private class GlitchSenseController(
     private fun recordOutcome(correct: Boolean, selected: Int) {
         val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - boardStartMs, baselineLatencyMs)
         if (correct) sensory.onHit() else sensory.onError()
-        staircase.recordTrial(correct)
+        val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 3400L, floorMs = 1100L, halfLifeLevels = 5.5f)
+        staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt)
         trials.add(
             TrialEvent(
                 isCorrect = correct,
@@ -204,6 +209,15 @@ class GlitchSensePlugin @Inject constructor() : BrainGamePlugin {
     override val modes = listOf(
         GameModeOption("dprime", "d' Telemetry Matrix", "80% phase glitch boards, 20% Clean-Sweep false-alarm checks."),
     )
+
+    override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
+        val rows = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(3.8f, 8.0f), intArrayOf(3, 4, 5))
+        val phaseDeg = (DifficultyCurves.asymptoticApproach(skillLevel, 2.1f, 0.30f, 5.0f) * 57.3f).roundToInt()
+        return listOf(
+            ParameterStat("Signals", "${rows * 3}"),
+            ParameterStat("Phase shift", "${phaseDeg}°"),
+        )
+    }
 
     @Composable
     override fun CardPreviewGlyph(modifier: Modifier) {

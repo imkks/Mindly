@@ -39,6 +39,7 @@ import com.evertrail.mindy.core.designsystem.MachinedTouchPad
 import com.evertrail.mindy.core.designsystem.MindyColors
 import com.evertrail.mindy.core.neuro.AdaptiveStaircase
 import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.neuro.GameId
 import com.evertrail.mindy.core.neuro.TelemetryCalculator
 import com.evertrail.mindy.core.neuro.TrialEvent
@@ -48,6 +49,7 @@ import com.evertrail.mindy.engine.gamehost.GameController
 import com.evertrail.mindy.engine.gamehost.GameHudState
 import com.evertrail.mindy.engine.gamehost.GameModeOption
 import com.evertrail.mindy.engine.gamehost.GameSummary
+import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -93,7 +95,7 @@ private class PeripheralPulseController(
     private var trialJob: Job? = null
     private var questionStartMs = 0L
     private val recordedTrials = mutableListOf<TrialEvent>()
-    private var minExposureMs = 240L
+    private var minExposureMs = 420L
 
     private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier))
     override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
@@ -127,10 +129,8 @@ private class PeripheralPulseController(
         scope.cancel()
     }
 
-    private fun currentExposureMs(): Long {
-        val raw = 260L - (staircase.currentTier - 1) * 22L
-        return raw.coerceIn(55L, 260L)
-    }
+    private fun currentExposureMs(): Long =
+        DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 420L, floorMs = 45L, halfLifeLevels = 4.8f)
 
     private fun nextTrial() {
         if (isPaused) return
@@ -139,12 +139,18 @@ private class PeripheralPulseController(
             return
         }
         currentTrial++
+        val skill = staircase.effectiveSkillLevel
         val exposure = currentExposureMs()
         val glyph = if (Random.nextBoolean()) CenterGlyph.RING else CenterGlyph.DIAMOND
         val target = Random.nextInt(8)
-        val distractorCount = (staircase.currentTier / 2).coerceIn(1, 5)
+        val distractorCount = DifficultyCurves.bandedInt(
+            skill,
+            floatArrayOf(1.8f, 3.2f, 4.8f, 6.5f, 8.5f, 10.5f),
+            intArrayOf(0, 1, 2, 3, 4, 5, 6),
+        )
         val distractors = (0 until 8).filter { it != target }.shuffled().take(distractorCount).toSet()
-        val decoy = if (modeId == "coral_decoy" && Random.nextFloat() < 0.65f) {
+        val decoyChance = DifficultyCurves.asymptoticApproach(skill, start = 0.35f, ceiling = 0.85f, halfLifeLevels = 5.5f)
+        val decoy = if (modeId == "coral_decoy" && skill >= 1.5f && Random.nextFloat() < decoyChance) {
             (0 until 8).filter { it != target && it !in distractors }.randomOrNull()
         } else null
 
@@ -193,7 +199,8 @@ private class PeripheralPulseController(
             sensory.onError()
         }
 
-        staircase.recordTrial(correct)
+        val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 2600L, floorMs = 900L, halfLifeLevels = 6.0f)
+        staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt)
         recordedTrials.add(
             TrialEvent(
                 isCorrect = correct,
@@ -252,6 +259,21 @@ class PeripheralPulsePlugin @Inject constructor() : BrainGamePlugin {
         GameModeOption("standard", "Clinical UFOV", "Simultaneous center glyph + outer cyan target among distractors."),
         GameModeOption("coral_decoy", "Coral Decoy", "Adds distracting coral pulses at the edge that you must ignore."),
     )
+
+    override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
+        val exposure = DifficultyCurves.asymptoticDecayMs(skillLevel, 420L, 45L, 4.8f)
+        val distractors = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(1.8f, 3.2f, 4.8f, 6.5f, 8.5f, 10.5f), intArrayOf(0, 1, 2, 3, 4, 5, 6))
+        val decoyPct = if (modeId == "coral_decoy" && skillLevel >= 1.5f) {
+            "${(DifficultyCurves.asymptoticApproach(skillLevel, 0.35f, 0.85f, 5.5f) * 100f).roundToInt()}%"
+        } else {
+            "Off"
+        }
+        return listOf(
+            ParameterStat("Exposure", "$exposure ms"),
+            ParameterStat("Distractors", "$distractors"),
+            ParameterStat("Coral decoys", decoyPct),
+        )
+    }
 
     @Composable
     override fun CardPreviewGlyph(modifier: Modifier) {

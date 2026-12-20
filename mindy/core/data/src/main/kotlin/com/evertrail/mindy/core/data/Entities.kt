@@ -48,6 +48,10 @@ data class TrialMetricEntity(
 data class GameTierEntity(
     @PrimaryKey val gameId: String,
     val currentTier: Int,
+    val skillLevel: Float = currentTier.toFloat(),
+    val peakSkillLevel: Float = currentTier.toFloat(),
+    val sessionsPlayed: Int = 0,
+    val customStateFloat: Float? = null,
     val updatedAtMs: Long,
 )
 

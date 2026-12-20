@@ -32,6 +32,7 @@ import com.evertrail.mindy.core.designsystem.MindyColors
 import com.evertrail.mindy.core.designsystem.ObsidianCard
 import com.evertrail.mindy.core.neuro.AdaptiveStaircase
 import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.neuro.GameId
 import com.evertrail.mindy.core.neuro.TelemetryCalculator
 import com.evertrail.mindy.core.neuro.TrialEvent
@@ -41,6 +42,7 @@ import com.evertrail.mindy.engine.gamehost.GameController
 import com.evertrail.mindy.engine.gamehost.GameHudState
 import com.evertrail.mindy.engine.gamehost.GameModeOption
 import com.evertrail.mindy.engine.gamehost.GameSummary
+import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -99,7 +101,8 @@ private class ContextSwitchController(
             return
         }
         currentTrial++
-        val shouldSwitch = !first && Random.nextFloat() < 0.45f
+        val switchProb = DifficultyCurves.asymptoticApproach(staircase.effectiveSkillLevel, start = 0.22f, ceiling = 0.68f, halfLifeLevels = 5.5f)
+        val shouldSwitch = !first && Random.nextFloat() < switchProb
         if (shouldSwitch) {
             currentRule = if (currentRule == ContextRule.PARITY) ContextRule.MAGNITUDE else ContextRule.PARITY
         }
@@ -131,7 +134,8 @@ private class ContextSwitchController(
         val correct = answerLeft == expectedLeft
         if (correct) sensory.onHit() else sensory.onError()
 
-        staircase.recordTrial(correct)
+        val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 1900L, floorMs = 560L, halfLifeLevels = 5.5f)
+        staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt)
         trials.add(
             TrialEvent(
                 isCorrect = correct,
@@ -169,6 +173,15 @@ class ContextSwitchPlugin @Inject constructor() : BrainGamePlugin {
     override val modes = listOf(
         GameModeOption("standard", "Cued Switch", "Measures exact reactive switch cost (ms) between rules."),
     )
+
+    override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
+        val switchPct = (DifficultyCurves.asymptoticApproach(skillLevel, 0.22f, 0.68f, 5.5f) * 100f).roundToInt()
+        val pace = DifficultyCurves.asymptoticDecayMs(skillLevel, 1900L, 560L, 5.5f)
+        return listOf(
+            ParameterStat("Switch rate", "$switchPct%"),
+            ParameterStat("Target pace", "$pace ms"),
+        )
+    }
 
     @Composable
     override fun CardPreviewGlyph(modifier: Modifier) {

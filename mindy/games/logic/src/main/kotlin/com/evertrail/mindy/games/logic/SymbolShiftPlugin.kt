@@ -31,6 +31,7 @@ import com.evertrail.mindy.core.designsystem.MindyColors
 import com.evertrail.mindy.core.designsystem.ObsidianCard
 import com.evertrail.mindy.core.neuro.AdaptiveStaircase
 import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.neuro.GameId
 import com.evertrail.mindy.core.neuro.TelemetryCalculator
 import com.evertrail.mindy.core.neuro.TrialEvent
@@ -40,6 +41,7 @@ import com.evertrail.mindy.engine.gamehost.GameController
 import com.evertrail.mindy.engine.gamehost.GameHudState
 import com.evertrail.mindy.engine.gamehost.GameModeOption
 import com.evertrail.mindy.engine.gamehost.GameSummary
+import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -97,9 +99,12 @@ private class SymbolShiftController(
             return
         }
         current++
-        val rotDelta = listOf(90, 180, 270).random()
-        val flipFill = Random.nextBoolean()
-        val flipColor = if (flipFill) Random.nextBoolean() else true
+        val skill = staircase.effectiveSkillLevel
+        val opCount = DifficultyCurves.bandedInt(skill, floatArrayOf(2.6f, 5.5f), intArrayOf(1, 2, 3))
+        val activeOps = listOf(0, 1, 2).shuffled().take(opCount).toSet()
+        val rotDelta = if (0 in activeOps) listOf(90, 180, 270).random() else 0
+        val flipFill = 1 in activeOps
+        val flipColor = 2 in activeOps
 
         fun apply(g: OpGlyph) = OpGlyph(
             rotDeg = (g.rotDeg + rotDelta) % 360,
@@ -113,6 +118,12 @@ private class SymbolShiftController(
         val ans = apply(qIn)
 
         val opts = mutableSetOf(ans)
+        // Closer near-miss distractors at higher skill (differ by only 1 attribute)
+        if (skill >= 4.5f) {
+            opts.add(ans.copy(rotDeg = (ans.rotDeg + 90) % 360))
+            opts.add(ans.copy(filled = !ans.filled))
+            opts.add(ans.copy(isCyan = !ans.isCyan))
+        }
         while (opts.size < 4) {
             opts.add(
                 OpGlyph(
@@ -145,7 +156,8 @@ private class SymbolShiftController(
         val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - startMs, baselineLatencyMs)
         val correct = option == state.answer
         if (correct) sensory.onHit() else sensory.onError()
-        staircase.recordTrial(correct)
+        val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 7500L, floorMs = 2400L, halfLifeLevels = 5.5f)
+        staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt)
         trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
         uiState.value = state.copy(
             lastCorrect = correct,
@@ -178,6 +190,15 @@ class SymbolShiftPlugin @Inject constructor() : BrainGamePlugin {
     override val modes = listOf(
         GameModeOption("operator", "Black-Box Mapping", "Fluid relational transformation induction."),
     )
+
+    override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
+        val ops = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(2.6f, 5.5f), intArrayOf(1, 2, 3))
+        val paceSec = DifficultyCurves.asymptoticDecayMs(skillLevel, 7500L, 2400L, 5.5f) / 1000f
+        return listOf(
+            ParameterStat("Active ops", "$ops / 3"),
+            ParameterStat("Target pace", "${"%.1f".format(paceSec)}s"),
+        )
+    }
 
     @Composable
     override fun CardPreviewGlyph(modifier: Modifier) {

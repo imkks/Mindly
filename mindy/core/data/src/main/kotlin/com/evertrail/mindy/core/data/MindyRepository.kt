@@ -25,6 +25,12 @@ class MindyRepository @Inject constructor(
         }.toMap()
     }
 
+    val savedProgress: Flow<Map<GameId, GameTierEntity>> = dao.observeGameTiers().map { list ->
+        list.mapNotNull { entity ->
+            runCatching { GameId.valueOf(entity.gameId) to entity }.getOrNull()
+        }.toMap()
+    }
+
     val activeMemoryThread: Flow<MemoryThreadEntity?> = dao.observeActiveMemoryThread()
 
     val hasCompletedMemoryThread: Flow<Boolean> = dao.observeCompletedMemoryThreadCount().map { it > 0 }
@@ -92,6 +98,8 @@ class MindyRepository @Inject constructor(
         endTier: Int,
         strategyCard: String,
         trials: List<TrialEvent>,
+        endSkillLevel: Float = endTier.toFloat(),
+        customStateFloat: Float? = null,
     ) {
         val now = System.currentTimeMillis()
         val sessionId = dao.insertSession(
@@ -124,10 +132,19 @@ class MindyRepository @Inject constructor(
                 },
             )
         }
+        val existing = dao.getTierEntity(gameId.name)
+        val clampedSkill = endSkillLevel.coerceAtLeast(1.0f)
+        val peakSkill = maxOf(existing?.peakSkillLevel ?: 1.0f, clampedSkill)
+        val nextSessionsPlayed = (existing?.sessionsPlayed ?: 0) + 1
+        val persistedCustom = customStateFloat ?: existing?.customStateFloat
         dao.upsertTier(
             GameTierEntity(
                 gameId = gameId.name,
-                currentTier = endTier,
+                currentTier = endTier.coerceAtLeast(1),
+                skillLevel = clampedSkill,
+                peakSkillLevel = peakSkill,
+                sessionsPlayed = nextSessionsPlayed,
+                customStateFloat = persistedCustom,
                 updatedAtMs = now,
             ),
         )

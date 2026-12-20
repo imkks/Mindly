@@ -38,6 +38,7 @@ import com.evertrail.mindy.core.designsystem.MindyColors
 import com.evertrail.mindy.core.designsystem.ObsidianCard
 import com.evertrail.mindy.core.neuro.AdaptiveStaircase
 import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.neuro.GameId
 import com.evertrail.mindy.core.neuro.TelemetryCalculator
 import com.evertrail.mindy.core.neuro.TrialEvent
@@ -47,6 +48,7 @@ import com.evertrail.mindy.engine.gamehost.GameController
 import com.evertrail.mindy.engine.gamehost.GameHudState
 import com.evertrail.mindy.engine.gamehost.GameModeOption
 import com.evertrail.mindy.engine.gamehost.GameSummary
+import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -141,9 +143,17 @@ private class GhostPathController(
             return
         }
         currentRound++
-        val len = (4 + staircase.currentTier / 2).coerceIn(4, 7)
+        val skill = staircase.effectiveSkillLevel
+        val len = DifficultyCurves.bandedInt(skill, floatArrayOf(2.2f, 4.0f, 5.8f, 7.6f, 9.4f, 11.2f), intArrayOf(3, 4, 5, 6, 7, 8, 9))
+        val stepMs = DifficultyCurves.asymptoticDecayMs(skill, startMs = 480L, floorMs = 170L, halfLifeLevels = 5.5f)
         val path = generatePath(len)
-        val rot = if (useRotation) listOf(90f, 180f, 270f).random() else 0f
+        val doRotate = useRotation && skill >= 1.8f
+        val rot = when {
+            !doRotate -> 0f
+            skill < 4.5f -> 90f
+            skill < 7.5f -> listOf(90f, 180f).random()
+            else -> listOf(90f, 180f, 270f).random()
+        }
 
         uiState.value = GhostPathUiState(phase = GhostPhase.SHOWING, path = path, rotationDeg = 0f)
         updateHud("Memorize the $len-step glowing route")
@@ -153,10 +163,10 @@ private class GhostPathController(
             for (step in 1..path.size) {
                 uiState.value = uiState.value.copy(shownStepCount = step)
                 sensory.onTone(step % 10)
-                delay(380L)
+                delay(stepMs)
             }
             delay(550L)
-            if (useRotation) {
+            if (doRotate) {
                 sensory.onRuleShift()
                 uiState.value = uiState.value.copy(phase = GhostPhase.ROTATING, shownStepCount = 0, rotationDeg = rot)
                 updateHud("Rotating grid ${rot.toInt()}°…")
@@ -182,7 +192,7 @@ private class GhostPathController(
             val correct = nextUser == state.path
             val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - traceStartMs, baselineLatencyMs)
             if (correct) sensory.onHit() else sensory.onError()
-            staircase.recordTrial(correct)
+            staircase.recordTrial(correct, weight = 1.4f)
             trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
             uiState.value = uiState.value.copy(phase = GhostPhase.FEEDBACK, userPath = nextUser, lastCorrect = correct)
             updateHud(if (correct) "Exact route recalled!" else "Path diverged")
@@ -229,6 +239,22 @@ class GhostPathPlugin @Inject constructor() : BrainGamePlugin {
         GameModeOption("rotated", "Rotated Viewpoint", "Forces true allocentric spatial mapping."),
         GameModeOption("fixed", "Fixed Grid", "Classic spatial pathway recall without rotation."),
     )
+
+    override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
+        val len = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(2.2f, 4.0f, 5.8f, 7.6f, 9.4f, 11.2f), intArrayOf(3, 4, 5, 6, 7, 8, 9))
+        val stepMs = DifficultyCurves.asymptoticDecayMs(skillLevel, 480L, 170L, 5.5f)
+        val rotLabel = when {
+            modeId == "fixed" || skillLevel < 1.8f -> "0°"
+            skillLevel < 4.5f -> "90°"
+            skillLevel < 7.5f -> "90–180°"
+            else -> "90–270°"
+        }
+        return listOf(
+            ParameterStat("Path length", "$len steps"),
+            ParameterStat("Trace pace", "$stepMs ms"),
+            ParameterStat("Rotation", rotLabel),
+        )
+    }
 
     @Composable
     override fun CardPreviewGlyph(modifier: Modifier) {

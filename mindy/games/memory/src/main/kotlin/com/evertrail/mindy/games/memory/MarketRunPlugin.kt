@@ -29,6 +29,7 @@ import com.evertrail.mindy.core.designsystem.MindyPrimaryButton
 import com.evertrail.mindy.core.designsystem.ObsidianCard
 import com.evertrail.mindy.core.neuro.AdaptiveStaircase
 import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.neuro.GameId
 import com.evertrail.mindy.core.neuro.TelemetryCalculator
 import com.evertrail.mindy.core.neuro.TrialEvent
@@ -38,6 +39,7 @@ import com.evertrail.mindy.engine.gamehost.GameController
 import com.evertrail.mindy.engine.gamehost.GameHudState
 import com.evertrail.mindy.engine.gamehost.GameModeOption
 import com.evertrail.mindy.engine.gamehost.GameSummary
+import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -109,10 +111,18 @@ private class MarketRunController(
             return
         }
         currentRound++
-        val count = if (isThreadMode) 4 else (4 + staircase.currentTier / 3).coerceIn(4, 6)
+        val skill = staircase.effectiveSkillLevel
+        val count = if (isThreadMode) {
+            DifficultyCurves.bandedInt(skill, floatArrayOf(4.0f, 8.0f), intArrayOf(3, 4, 5))
+        } else {
+            DifficultyCurves.bandedInt(skill, floatArrayOf(2.5f, 4.8f, 7.2f, 9.5f), intArrayOf(3, 4, 5, 6, 7))
+        }
+        val studyMs = DifficultyCurves.asymptoticDecayMs(skill, startMs = 6000L, floorMs = 2400L, halfLifeLevels = 5.5f)
         val targets = itemPool.shuffled().take(count)
         lastPlantedTokens = targets
-        val aisle = itemPool.shuffled()
+        val aisleSize = (count + DifficultyCurves.bandedInt(skill, floatArrayOf(3.0f, 6.0f), intArrayOf(4, 6, 8))).coerceAtMost(itemPool.size)
+        val decoys = itemPool.filter { it !in targets }.shuffled().take((aisleSize - count).coerceAtLeast(2))
+        val aisle = (targets + decoys).shuffled()
 
         uiState.value = MarketUiState(
             phase = MarketPhase.STUDY,
@@ -122,14 +132,14 @@ private class MarketRunController(
             isThreadMode = isThreadMode,
         )
         updateHud(
-            if (isThreadMode) "Lock this 4-item list into your Delayed Memory Thread"
+            if (isThreadMode) "Lock this $count-item list into your Delayed Memory Thread"
             else "Memorize your $count shopping items"
         )
 
         if (!isThreadMode) {
             job?.cancel()
             job = scope.launch {
-                delay(5500L)
+                delay(studyMs)
                 shopStartMs = System.currentTimeMillis()
                 uiState.value = uiState.value.copy(phase = MarketPhase.SHOPPING)
                 updateHud("Select all $count items from the aisle")
@@ -170,7 +180,7 @@ private class MarketRunController(
         val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - shopStartMs, baselineLatencyMs)
         val correct = state.selectedItems == state.targetList.toSet()
         if (correct) sensory.onHit() else sensory.onError()
-        staircase.recordTrial(correct)
+        staircase.recordTrial(correct, weight = 1.6f)
         trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
         uiState.value = state.copy(phase = MarketPhase.FEEDBACK)
         val hits = state.selectedItems.count { it in state.targetList }
@@ -215,9 +225,22 @@ class MarketRunPlugin @Inject constructor() : BrainGamePlugin {
         "Memorize a compact errand list and pick ONLY those items among distractors — or plant it as a Cross-Game Memory Thread to recall after playing other games!"
     override val modes = listOf(
         GameModeOption("quick", "Quick Market", "3 rapid list-study and aisle retrieval trips."),
-        GameModeOption("thread", "Memory Thread (Delayed)", "Plants a 4-item list to recall later from the Library."),
+        GameModeOption("thread", "Memory Thread (Delayed)", "Plants a list to recall later from the Library."),
     )
     override val supportsMemoryThread = true
+
+    override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
+        val items = if (modeId == "thread") {
+            DifficultyCurves.bandedInt(skillLevel, floatArrayOf(4.0f, 8.0f), intArrayOf(3, 4, 5))
+        } else {
+            DifficultyCurves.bandedInt(skillLevel, floatArrayOf(2.5f, 4.8f, 7.2f, 9.5f), intArrayOf(3, 4, 5, 6, 7))
+        }
+        val studySec = DifficultyCurves.asymptoticDecayMs(skillLevel, 6000L, 2400L, 5.5f) / 1000f
+        return listOf(
+            ParameterStat("List size", "$items items"),
+            ParameterStat("Study time", "${"%.1f".format(studySec)}s"),
+        )
+    }
 
     @Composable
     override fun CardPreviewGlyph(modifier: Modifier) {

@@ -29,6 +29,7 @@ import com.evertrail.mindy.core.designsystem.MindyColors
 import com.evertrail.mindy.core.designsystem.ObsidianCard
 import com.evertrail.mindy.core.neuro.AdaptiveStaircase
 import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.neuro.GameId
 import com.evertrail.mindy.core.neuro.TelemetryCalculator
 import com.evertrail.mindy.core.neuro.TrialEvent
@@ -38,6 +39,7 @@ import com.evertrail.mindy.engine.gamehost.GameController
 import com.evertrail.mindy.engine.gamehost.GameHudState
 import com.evertrail.mindy.engine.gamehost.GameModeOption
 import com.evertrail.mindy.engine.gamehost.GameSummary
+import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -105,28 +107,48 @@ private class SceneRecallController(
             return
         }
         sceneIdx++
-        val items = zones.mapIndexed { idx, zone ->
+        val skill = staircase.effectiveSkillLevel
+        val maxCount = DifficultyCurves.bandedInt(skill, floatArrayOf(3.5f, 7.5f), intArrayOf(3, 4, 5))
+        val studyMs = DifficultyCurves.asymptoticDecayMs(skill, startMs = 6000L, floorMs = 2000L, halfLifeLevels = 5.5f)
+        val items = zones.mapIndexed { _, zone ->
             val (cName, cVal) = palette.random()
             val sIdx = Random.nextInt(shapes.size)
-            SceneItem(zone, cName, cVal, shapes[sIdx], sIdx, Random.nextInt(1, 4))
+            SceneItem(zone, cName, cVal, shapes[sIdx], sIdx, Random.nextInt(1, maxCount + 1))
         }
-        val qs = listOf(
-            SceneQuestion(
-                "What COLOR appeared in the ${items[0].zone} zone?",
-                palette.map { it.first },
-                items[0].colorName,
-            ),
-            SceneQuestion(
-                "How many objects were in the ${items[1].zone} zone?",
-                listOf("1", "2", "3"),
-                items[1].count.toString(),
-            ),
-            SceneQuestion(
-                "What SHAPE appeared in the ${items[2].zone} zone?",
-                shapes,
-                items[2].shapeName,
-            ),
-        )
+        val countOpts = (1..maxCount).map { it.toString() }
+        val qs = buildList {
+            add(
+                SceneQuestion(
+                    "What COLOR appeared in the ${items[0].zone} zone?",
+                    palette.map { it.first },
+                    items[0].colorName,
+                ),
+            )
+            add(
+                SceneQuestion(
+                    "How many objects were in the ${items[1].zone} zone?",
+                    countOpts.take(4).let { if (items[1].count.toString() in it) it else (it.dropLast(1) + items[1].count.toString()).sorted() },
+                    items[1].count.toString(),
+                ),
+            )
+            add(
+                SceneQuestion(
+                    "What SHAPE appeared in the ${items[2].zone} zone?",
+                    shapes,
+                    items[2].shapeName,
+                ),
+            )
+            if (skill >= 4.0f) {
+                val targetItem = items.random()
+                add(
+                    SceneQuestion(
+                        "What COLOR was the ${targetItem.shapeName} group in ${targetItem.zone}?",
+                        palette.map { it.first },
+                        targetItem.colorName,
+                    ),
+                )
+            }
+        }
         questionQueue.clear()
         qs.shuffled().forEach { questionQueue.addLast(it) }
         uiState.value = SceneUiState(isStudying = true, sceneItems = items)
@@ -134,7 +156,7 @@ private class SceneRecallController(
 
         job?.cancel()
         job = scope.launch {
-            delay(5000L)
+            delay(studyMs)
             nextQuestion()
         }
     }
@@ -155,7 +177,8 @@ private class SceneRecallController(
         val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - startMs, baselineLatencyMs)
         val correct = choice == state.question.answer
         if (correct) sensory.onHit() else sensory.onError()
-        staircase.recordTrial(correct)
+        val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 4500L, floorMs = 1500L, halfLifeLevels = 6.0f)
+        staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt)
         trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
         uiState.value = state.copy(
             lastCorrect = correct,
@@ -198,6 +221,15 @@ class SceneRecallPlugin @Inject constructor() : BrainGamePlugin {
     override val modes = listOf(
         GameModeOption("episodic", "3-Zone Micro-Scenes", "Randomized colors, counts, and placements every run."),
     )
+
+    override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
+        val studySec = DifficultyCurves.asymptoticDecayMs(skillLevel, 6000L, 2000L, 5.5f) / 1000f
+        val qCount = if (skillLevel >= 4.0f) 4 else 3
+        return listOf(
+            ParameterStat("Study window", "${"%.1f".format(studySec)}s"),
+            ParameterStat("Queries/scene", "$qCount"),
+        )
+    }
 
     @Composable
     override fun CardPreviewGlyph(modifier: Modifier) {

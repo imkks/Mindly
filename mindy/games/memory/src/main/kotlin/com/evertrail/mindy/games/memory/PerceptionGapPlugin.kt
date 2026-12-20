@@ -28,6 +28,7 @@ import com.evertrail.mindy.core.designsystem.MindyColors
 import com.evertrail.mindy.core.designsystem.ObsidianCard
 import com.evertrail.mindy.core.neuro.AdaptiveStaircase
 import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.neuro.GameId
 import com.evertrail.mindy.core.neuro.TelemetryCalculator
 import com.evertrail.mindy.core.neuro.TrialEvent
@@ -37,6 +38,7 @@ import com.evertrail.mindy.engine.gamehost.GameController
 import com.evertrail.mindy.engine.gamehost.GameHudState
 import com.evertrail.mindy.engine.gamehost.GameModeOption
 import com.evertrail.mindy.engine.gamehost.GameSummary
+import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -121,19 +123,24 @@ private class PerceptionGapController(
             finishSession()
             return
         }
+        val skill = staircase.effectiveSkillLevel
+        val wordCount = DifficultyCurves.bandedInt(skill, floatArrayOf(2.5f, 5.0f, 7.5f), intArrayOf(5, 6, 7, 8))
+        val studyMs = DifficultyCurves.asymptoticDecayMs(skill, startMs = 5800L, floorMs = 2100L, halfLifeLevels = 5.5f)
         val cluster = clusters[clusterIdx]
-        val seenSamples = cluster.words.shuffled().take(2).map { DrmProbe(it, actuallySeen = true, isLure = false) }
-        val lureSamples = cluster.lures.map { DrmProbe(it, actuallySeen = false, isLure = true) }
+        val activeWords = cluster.words.take(wordCount)
+        val seenSamples = activeWords.shuffled().take(2).map { DrmProbe(it, actuallySeen = true, isLure = false) }
+        val lureCount = if (skill < 2.2f) 1 else cluster.lures.size
+        val lureSamples = cluster.lures.take(lureCount).map { DrmProbe(it, actuallySeen = false, isLure = true) }
         val foilSamples = cluster.foils.map { DrmProbe(it, actuallySeen = false, isLure = false) }
         probeQueue.clear()
         (seenSamples + lureSamples + foilSamples).shuffled().forEach { probeQueue.addLast(it) }
 
-        uiState.value = PerceptionGapUiState(phase = GapPhase.STUDY, studyWords = cluster.words)
+        uiState.value = PerceptionGapUiState(phase = GapPhase.STUDY, studyWords = activeWords)
         updateHud("Study cluster ${clusterIdx + 1}/${clusters.size} carefully…")
 
         job?.cancel()
         job = scope.launch {
-            delay(5000L)
+            delay(studyMs)
             nextProbe()
         }
     }
@@ -162,7 +169,8 @@ private class PerceptionGapController(
             if (correct) lureHits++
         }
         if (correct) sensory.onHit() else sensory.onError()
-        staircase.recordTrial(correct)
+        val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 3600L, floorMs = 1100L, halfLifeLevels = 6.0f)
+        staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt)
         trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, isLureTrial = probe.isLure, difficultyTier = staircase.currentTier))
 
         val msg = when {
@@ -210,6 +218,15 @@ class PerceptionGapPlugin @Inject constructor() : BrainGamePlugin {
     override val modes = listOf(
         GameModeOption("drm", "DRM False-Memory Defense", "Trains prefrontal reality & source monitoring."),
     )
+
+    override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
+        val words = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(2.5f, 5.0f, 7.5f), intArrayOf(5, 6, 7, 8))
+        val studySec = DifficultyCurves.asymptoticDecayMs(skillLevel, 5800L, 2100L, 5.5f) / 1000f
+        return listOf(
+            ParameterStat("Word cluster", "$words words"),
+            ParameterStat("Study window", "${"%.1f".format(studySec)}s"),
+        )
+    }
 
     @Composable
     override fun CardPreviewGlyph(modifier: Modifier) {

@@ -31,6 +31,7 @@ import com.evertrail.mindy.core.designsystem.MindyColors
 import com.evertrail.mindy.core.designsystem.ObsidianCard
 import com.evertrail.mindy.core.neuro.AdaptiveStaircase
 import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.neuro.GameId
 import com.evertrail.mindy.core.neuro.TelemetryCalculator
 import com.evertrail.mindy.core.neuro.TrialEvent
@@ -40,6 +41,7 @@ import com.evertrail.mindy.engine.gamehost.GameController
 import com.evertrail.mindy.engine.gamehost.GameHudState
 import com.evertrail.mindy.engine.gamehost.GameModeOption
 import com.evertrail.mindy.engine.gamehost.GameSummary
+import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -93,10 +95,12 @@ private class CrossWireController(
             return
         }
         currentTrial++
+        val skill = staircase.effectiveSkillLevel
         val arrowLeft = Random.nextBoolean()
-        // Bias toward incompatible Simon spatial trials (arrow points opposite screen side)
-        val shownLeft = if (Random.nextFloat() < 0.65f) !arrowLeft else arrowLeft
-        val mirror = Random.nextFloat() < (0.30f + staircase.difficultyFactor * 0.25f)
+        val simonProb = DifficultyCurves.asymptoticApproach(skill, start = 0.35f, ceiling = 0.85f, halfLifeLevels = 5.5f)
+        val mirrorProb = DifficultyCurves.asymptoticApproach(skill, start = 0.18f, ceiling = 0.72f, halfLifeLevels = 5.5f)
+        val shownLeft = if (Random.nextFloat() < simonProb) !arrowLeft else arrowLeft
+        val mirror = Random.nextFloat() < mirrorProb
         trialStartMs = System.currentTimeMillis()
         uiState.value = CrossWireUiState(arrowLeft, shownLeft, mirror, uiState.value.lastCorrect)
         _hudState.value = GameHudState(
@@ -115,7 +119,8 @@ private class CrossWireController(
         val isConflict = state.isMirrorMode || (state.arrowPointsLeft != state.shownOnLeftSide)
         val correct = userTappedLeft == expectedLeft
         if (correct) sensory.onHit() else sensory.onError()
-        staircase.recordTrial(correct)
+        val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 1750L, floorMs = 540L, halfLifeLevels = 5.5f)
+        staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt)
         trials.add(
             TrialEvent(
                 isCorrect = correct,
@@ -153,6 +158,17 @@ class CrossWirePlugin @Inject constructor() : BrainGamePlugin {
     override val modes = listOf(
         GameModeOption("simon_mirror", "Simon + Antisaccade", "Spatial incompatibility paired with coral mirror reversals."),
     )
+
+    override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
+        val mirrorPct = (DifficultyCurves.asymptoticApproach(skillLevel, 0.18f, 0.72f, 5.5f) * 100f).roundToInt()
+        val simonPct = (DifficultyCurves.asymptoticApproach(skillLevel, 0.35f, 0.85f, 5.5f) * 100f).roundToInt()
+        val pace = DifficultyCurves.asymptoticDecayMs(skillLevel, 1750L, 540L, 5.5f)
+        return listOf(
+            ParameterStat("Mirror flips", "$mirrorPct%"),
+            ParameterStat("Spatial clash", "$simonPct%"),
+            ParameterStat("Target pace", "$pace ms"),
+        )
+    }
 
     @Composable
     override fun CardPreviewGlyph(modifier: Modifier) {

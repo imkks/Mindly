@@ -31,6 +31,7 @@ import com.evertrail.mindy.core.designsystem.MindyColors
 import com.evertrail.mindy.core.designsystem.ObsidianCard
 import com.evertrail.mindy.core.neuro.AdaptiveStaircase
 import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.neuro.GameId
 import com.evertrail.mindy.core.neuro.TelemetryCalculator
 import com.evertrail.mindy.core.neuro.TrialEvent
@@ -40,6 +41,7 @@ import com.evertrail.mindy.engine.gamehost.GameController
 import com.evertrail.mindy.engine.gamehost.GameHudState
 import com.evertrail.mindy.engine.gamehost.GameModeOption
 import com.evertrail.mindy.engine.gamehost.GameSummary
+import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -110,17 +112,26 @@ private class RotateSolve3DController(
             return
         }
         currentTrial++
+        val skill = staircase.effectiveSkillLevel
         val base = chiralArms.random()
         val mirror = mirrorX(base)
-        val rotYaw = listOf(65f, 105f, 140f, 220f).random()
+        // Start with gentler 40°–65° rotations at Lvl 1, expanding to disorienting 120°–235° rotations at high tiers!
+        val anglePool = when {
+            skill < 2.2f -> listOf(40f, 55f, 65f)
+            skill < 5.0f -> listOf(75f, 105f, 125f)
+            skill < 8.0f -> listOf(120f, 150f, 195f)
+            else -> listOf(145f, 175f, 210f, 235f)
+        }
+        val rotYaw = anglePool.random()
+        val decYaw = if (skill >= 5.5f) (rotYaw + listOf(-25f, 25f).random()) else rotYaw
         val answerIsA = Random.nextBoolean()
         startMs = System.currentTimeMillis()
         uiState.value = RotateUiState(
             baseArm = base,
             optionAArm = if (answerIsA) base else mirror,
             optionBArm = if (answerIsA) mirror else base,
-            optionAYawDeg = rotYaw,
-            optionBYawDeg = rotYaw,
+            optionAYawDeg = if (answerIsA) rotYaw else decYaw,
+            optionBYawDeg = if (answerIsA) decYaw else rotYaw,
             answerIsA = answerIsA,
             lastFeedback = uiState.value.lastFeedback,
             lastCorrect = uiState.value.lastCorrect,
@@ -139,7 +150,8 @@ private class RotateSolve3DController(
         val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - startMs, baselineLatencyMs)
         val correct = isOptionA == state.answerIsA
         if (correct) sensory.onHit() else sensory.onError()
-        staircase.recordTrial(correct)
+        val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 7000L, floorMs = 2000L, halfLifeLevels = 5.5f)
+        staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt, weight = 1.25f)
         trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
         uiState.value = state.copy(
             lastCorrect = correct,
@@ -172,6 +184,20 @@ class RotateSolve3DPlugin @Inject constructor() : BrainGamePlugin {
     override val modes = listOf(
         GameModeOption("mental", "Mental Rotation", "Shepard–Metzler 3D wireframe enantiomorph test."),
     )
+
+    override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
+        val rotRange = when {
+            skillLevel < 2.2f -> "40°–65°"
+            skillLevel < 5.0f -> "75°–125°"
+            skillLevel < 8.0f -> "120°–195°"
+            else -> "145°–235°"
+        }
+        val paceSec = DifficultyCurves.asymptoticDecayMs(skillLevel, 7000L, 2000L, 5.5f) / 1000f
+        return listOf(
+            ParameterStat("Rotation", rotRange),
+            ParameterStat("Target pace", "${"%.1f".format(paceSec)}s"),
+        )
+    }
 
     @Composable
     override fun CardPreviewGlyph(modifier: Modifier) {

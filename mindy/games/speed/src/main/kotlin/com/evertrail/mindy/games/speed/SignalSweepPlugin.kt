@@ -45,6 +45,7 @@ import com.evertrail.mindy.core.designsystem.MindyColors
 import com.evertrail.mindy.core.designsystem.MindyDisplayFont
 import com.evertrail.mindy.core.neuro.AdaptiveStaircase
 import com.evertrail.mindy.core.neuro.CognitiveCategory
+import com.evertrail.mindy.core.neuro.DifficultyCurves
 import com.evertrail.mindy.core.neuro.GameId
 import com.evertrail.mindy.core.neuro.TelemetryCalculator
 import com.evertrail.mindy.core.neuro.TrialEvent
@@ -54,6 +55,7 @@ import com.evertrail.mindy.engine.gamehost.GameController
 import com.evertrail.mindy.engine.gamehost.GameHudState
 import com.evertrail.mindy.engine.gamehost.GameModeOption
 import com.evertrail.mindy.engine.gamehost.GameSummary
+import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -109,6 +111,7 @@ private class SignalSweepController(
     private var roundStartMs = 0L
     private var lastTapMs = 0L
     private var sessionStartMs = 0L
+    private var roundErrors = 0
     private var timerJob: Job? = null
 
     private val _state = MutableStateFlow(
@@ -163,9 +166,18 @@ private class SignalSweepController(
     }
 
     private fun generateRound(roundNum: Int) {
-        val tier = staircase.currentTier
-        val targetCount = (2 + (tier / 2)).coerceIn(2, 5)
-        val conjunction = modeId != "popout" || tier >= 4
+        val skill = staircase.effectiveSkillLevel
+        val targetCount = DifficultyCurves.bandedInt(
+            skill,
+            floatArrayOf(2.5f, 5.0f, 7.5f, 10.0f),
+            intArrayOf(2, 3, 4, 5, 6),
+        )
+        val conjunction = if (modeId == "popout") skill >= 4.0f else skill >= 2.2f
+        val sameColorProb = if (conjunction) {
+            DifficultyCurves.asymptoticApproach(skill, start = 0.22f, ceiling = 0.88f, halfLifeLevels = 5.5f)
+        } else {
+            0f
+        }
         val targetGlyph = SweepGlyph.CHEVRON_UP
         val targetIndices = (0 until gridSize).shuffled().take(targetCount).toSet()
         val distractorGlyphs = SweepGlyph.entries.filter { it != targetGlyph }
@@ -180,7 +192,7 @@ private class SignalSweepController(
                 )
             } else {
                 val glyph = distractorGlyphs.random()
-                val sameColorDistractor = conjunction && Random.nextFloat() < (0.35f + tier * 0.05f).coerceAtMost(0.75f)
+                val sameColorDistractor = conjunction && Random.nextFloat() < sameColorProb
                 SweepTile(
                     id = idx,
                     glyph = glyph,
@@ -190,6 +202,7 @@ private class SignalSweepController(
             }
         }
 
+        roundErrors = 0
         roundStartMs = System.currentTimeMillis()
         lastTapMs = roundStartMs
         _state.value = _state.value.copy(
@@ -214,7 +227,6 @@ private class SignalSweepController(
 
         if (tile.isTarget) {
             sensory.onHit()
-            staircase.recordTrial(true)
             trials.add(
                 TrialEvent(
                     isCorrect = true,
@@ -229,6 +241,15 @@ private class SignalSweepController(
             _state.value = cur.copy(tiles = updated, targetFound = newFound, medianRtMs = median)
 
             if (newFound >= cur.targetTotal) {
+                val avgRtPerTarget = ((now - roundStartMs).coerceAtLeast(150L) / cur.targetTotal.coerceAtLeast(1))
+                val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 1200L, floorMs = 360L, halfLifeLevels = 5.5f)
+                staircase.recordTrial(
+                    isCorrect = roundErrors == 0,
+                    reactionTimeMs = avgRtPerTarget,
+                    targetRtMs = targetRt,
+                    weight = 1.25f,
+                )
+                pushHud(cur.round)
                 scope.launch {
                     delay(260L)
                     if (finished) return@launch
@@ -242,8 +263,8 @@ private class SignalSweepController(
                 pushHud(cur.round)
             }
         } else {
+            roundErrors++
             sensory.onError()
-            staircase.recordTrial(false)
             trials.add(
                 TrialEvent(
                     isCorrect = false,
@@ -266,11 +287,12 @@ private class SignalSweepController(
     }
 
     private fun pushHud(roundNum: Int) {
-        val acc = if (trials.isEmpty()) 100 else (staircase.overallAccuracy * 100f).roundToInt()
+        val acc = if (trials.isEmpty()) 100 else ((trials.count { it.isCorrect }.toFloat() / trials.size) * 100f).roundToInt()
         _hudState.value = GameHudState(
             progressLabel = "Round $roundNum / $totalRounds",
             progressFraction = ((roundNum - 1).toFloat() / totalRounds).coerceIn(0f, 1f),
             currentTier = staircase.currentTier,
+            currentSkillLevel = staircase.skillLevel,
             accuracyPercent = acc,
         )
     }
@@ -279,11 +301,12 @@ private class SignalSweepController(
         finished = true
         timerJob?.cancel()
         val median = TelemetryCalculator.medianReactionTimeMs(trials)
-        val acc = staircase.overallAccuracy
+        val acc = if (trials.isEmpty()) 0f else trials.count { it.isCorrect }.toFloat() / trials.size.toFloat()
         _hudState.value = GameHudState(
             progressLabel = "Complete",
             progressFraction = 1f,
             currentTier = staircase.currentTier,
+            currentSkillLevel = staircase.skillLevel,
             accuracyPercent = (acc * 100f).roundToInt(),
             isFinished = true,
         )
@@ -311,6 +334,18 @@ class SignalSweepPlugin @Inject constructor() : BrainGamePlugin {
         GameModeOption("standard", "Conjunction Sweep", "Color + orientation distractors scale adaptively."),
         GameModeOption("popout", "Feature Pop-Out", "High-contrast speed warmup before conjunction rounds."),
     )
+
+    override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
+        val targets = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(2.5f, 5.0f, 7.5f, 10.0f), intArrayOf(2, 3, 4, 5, 6))
+        val conj = if (modeId == "popout") skillLevel >= 4.0f else skillLevel >= 2.2f
+        val lurePct = if (conj) (DifficultyCurves.asymptoticApproach(skillLevel, 0.22f, 0.88f, 5.5f) * 100f).roundToInt() else 0
+        val paceMs = DifficultyCurves.asymptoticDecayMs(skillLevel, 1200L, 360L, 5.5f)
+        return listOf(
+            ParameterStat("Targets", "$targets"),
+            ParameterStat("Color lures", if (lurePct == 0) "Off" else "$lurePct%"),
+            ParameterStat("Target pace", "$paceMs ms"),
+        )
+    }
 
     @Composable
     override fun CardPreviewGlyph(modifier: Modifier) {
