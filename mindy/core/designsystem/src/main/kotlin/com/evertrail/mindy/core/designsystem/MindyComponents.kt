@@ -2,10 +2,7 @@ package com.evertrail.mindy.core.designsystem
 
 import android.provider.Settings
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -25,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -33,7 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -47,28 +45,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.math.PI
-import kotlin.math.cos
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
 @Composable
 fun rememberReducedMotion(): Boolean {
@@ -89,7 +79,7 @@ fun ObsidianCard(
     modifier: Modifier = Modifier,
     borderColor: Color = MindyColors.Hairline,
     backgroundColor: Color = MindyColors.SurfaceCard,
-    cornerRadius: Dp = 20.dp,
+    cornerRadius: Dp = 16.dp,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -98,8 +88,8 @@ fun ObsidianCard(
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed && onClick != null) 0.985f else 1f,
-        animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMedium),
+        targetValue = if (pressed && onClick != null) 0.98f else 1f,
+        animationSpec = tween(MindyMotion.DurationFast, easing = MindyMotion.Easing),
         label = "cardScale",
     )
 
@@ -142,39 +132,25 @@ fun AmbientNeuralBackdrop(
         modifier = modifier
             .fillMaxSize()
             .background(palette.canvas),
-    ) {
-        if (palette.isDark) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(accentColor.copy(alpha = 0.045f), Color.Transparent),
-                        center = Offset(size.width * 0.5f, size.height * 0.08f),
-                        radius = size.width * 0.85f,
-                    ),
-                    radius = size.width * 0.85f,
-                    center = Offset(size.width * 0.5f, size.height * 0.08f),
-                )
-            }
-        }
-    }
+    )
 }
 
 @Composable
 fun GlossyIconTile(
     accentColor: Color,
     modifier: Modifier = Modifier,
-    size: Dp = 46.dp,
-    cornerRadius: Dp = 14.dp,
+    size: Dp = 40.dp,
+    cornerRadius: Dp = 8.dp,
     amberStyle: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val tint = if (amberStyle) accentColor else accentColor
+    val palette = LocalMindyPalette.current
     val shape = RoundedCornerShape(cornerRadius)
     Surface(
         modifier = modifier.size(size),
         shape = shape,
-        color = tint.copy(alpha = 0.12f),
-        border = BorderStroke(1.dp, tint.copy(alpha = 0.24f)),
+        color = palette.surfaceElevated,
+        border = BorderStroke(1.dp, palette.hairline),
     ) {
         Box(
             modifier = Modifier.fillMaxSize(),
@@ -190,7 +166,7 @@ fun SegmentedEnergyBar(
     accentColor: Color,
     modifier: Modifier = Modifier,
     segments: Int = 10,
-    height: Dp = 10.dp,
+    height: Dp = 8.dp,
 ) {
     val palette = LocalMindyPalette.current
     val clamped = fraction.coerceIn(0f, 1f)
@@ -208,7 +184,7 @@ fun SegmentedEnergyBar(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(999.dp))
+                    .clip(RoundedCornerShape(4.dp))
                     .background(if (filled) accentColor else palette.surfaceElevated),
             )
         }
@@ -219,9 +195,8 @@ fun SegmentedEnergyBar(
 fun EllipticalContactShadow(
     modifier: Modifier = Modifier,
     width: Dp = 140.dp,
-    height: Dp = 12.dp,
+    height: Dp = 8.dp,
 ) {
-    // Intentionally minimal spacer in the flat matte Neuro-Minimalist aesthetic.
     Spacer(modifier = modifier.width(width).height(height.coerceAtMost(8.dp)))
 }
 
@@ -233,24 +208,24 @@ fun MachinedTouchPad(
     height: Dp = 104.dp,
     active: Boolean = false,
     enabled: Boolean = true,
-    cornerRadius: Dp = 18.dp,
+    cornerRadius: Dp = 12.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val palette = LocalMindyPalette.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled) 0.96f else 1f,
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
+        targetValue = if (pressed && enabled) 0.97f else 1f,
+        animationSpec = tween(MindyMotion.DurationFast, easing = MindyMotion.Easing),
         label = "padScale",
     )
     val shape = RoundedCornerShape(cornerRadius)
     val bg by animateColorAsState(
         targetValue = when {
-            active || pressed -> accentColor.copy(alpha = 0.16f)
+            active || pressed -> accentColor.copy(alpha = 0.14f)
             else -> palette.surfaceCard
         },
-        animationSpec = tween(140),
+        animationSpec = tween(MindyMotion.DurationFast, easing = MindyMotion.Easing),
         label = "padBg",
     )
     val border by animateColorAsState(
@@ -258,7 +233,7 @@ fun MachinedTouchPad(
             active || pressed -> accentColor
             else -> palette.hairline
         },
-        animationSpec = tween(140),
+        animationSpec = tween(MindyMotion.DurationFast, easing = MindyMotion.Easing),
         label = "padBorder",
     )
 
@@ -297,7 +272,7 @@ fun AnimatedAccuracyRing(
     accuracy: Float,
     accentColor: Color,
     modifier: Modifier = Modifier,
-    strokeWidth: Dp = 10.dp,
+    strokeWidth: Dp = 8.dp,
     secondaryColor: Color = MindyColors.LogicEmerald,
     numberColor: Color = MindyColors.TextPrimary,
 ) {
@@ -306,7 +281,7 @@ fun AnimatedAccuracyRing(
     LaunchedEffect(accuracy) { target = accuracy.coerceIn(0f, 1f) }
     val sweep by animateFloatAsState(
         targetValue = target * 360f,
-        animationSpec = tween(750, easing = FastOutSlowInEasing),
+        animationSpec = tween(MindyMotion.DurationSlow, easing = MindyMotion.Easing),
         label = "ringSweep",
     )
     val resolvedNumberColor = if (numberColor == MindyColors.TextPrimary) palette.textPrimary else numberColor
@@ -319,10 +294,10 @@ fun AnimatedAccuracyRing(
                 startAngle = -90f,
                 sweepAngle = 360f,
                 useCenter = false,
-                style = Stroke(width = stroke, cap = StrokeCap.Round),
+                style = Stroke(width = stroke, cap = StrokeCap.Butt),
             )
             drawArc(
-                brush = Brush.sweepGradient(listOf(accentColor, secondaryColor, accentColor)),
+                color = accentColor,
                 startAngle = -90f,
                 sweepAngle = sweep,
                 useCenter = false,
@@ -332,14 +307,26 @@ fun AnimatedAccuracyRing(
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 text = "${(accuracy * 100f).roundToInt()}%",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                color = resolvedNumberColor,
+                style = TextStyle(
+                    fontFamily = MindyMonoFont,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 24.sp,
+                    lineHeight = 28.sp,
+                    fontFeatureSettings = "tnum",
+                    color = resolvedNumberColor,
+                ),
             )
             Text(
-                text = "ACCURACY",
-                style = MaterialTheme.typography.labelSmall,
-                color = palette.textMuted,
+                text = "Accuracy",
+                style = TextStyle(
+                    fontFamily = MindyMonoFont,
+                    fontWeight = FontWeight.Normal,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    letterSpacing = 0.sp,
+                    fontFeatureSettings = "tnum",
+                    color = palette.textMuted,
+                ),
             )
         }
     }
@@ -378,24 +365,23 @@ fun GlowPill(
     onClick: (() -> Unit)? = null,
 ) {
     val palette = LocalMindyPalette.current
-    val shape = RoundedCornerShape(999.dp)
+    val shape = RoundedCornerShape(8.dp)
     val bg = when {
         selected && solidAmberWhenSelected -> palette.textPrimary
-        selected -> accentColor.copy(alpha = 0.16f)
+        selected -> palette.surfaceElevated
         neutralWhenUnselected -> palette.surfaceCard
-        else -> palette.surfaceElevated
+        else -> palette.surfaceCard
     }
     val border = when {
         selected && solidAmberWhenSelected -> palette.textPrimary
-        selected -> accentColor.copy(alpha = 0.65f)
-        neutralWhenUnselected -> palette.hairline
-        else -> accentColor.copy(alpha = 0.25f)
+        selected -> palette.hairlineStrong
+        else -> palette.hairline
     }
     val fg = when {
         selected && solidAmberWhenSelected -> palette.canvas
-        selected -> accentColor
+        selected -> palette.textPrimary
         neutralWhenUnselected -> palette.textSecondary
-        else -> accentColor
+        else -> palette.textSecondary
     }
 
     Surface(
@@ -408,13 +394,17 @@ fun GlowPill(
     ) {
         Text(
             text = text,
-            fontFamily = MindyBodyFont,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 12.sp,
-            color = fg,
+            style = TextStyle(
+                fontFamily = MindyBodyFont,
+                fontWeight = FontWeight.Medium,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                fontFeatureSettings = "tnum",
+                color = fg,
+            ),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
         )
     }
 }
@@ -425,20 +415,30 @@ fun CategoryBadge(
     accentColor: Color,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
+    val palette = LocalMindyPalette.current
+    Row(
         modifier = modifier,
-        shape = RoundedCornerShape(999.dp),
-        color = accentColor.copy(alpha = 0.12f),
-        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.28f)),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        Box(
+            modifier = Modifier
+                .size(6.dp)
+                .clip(CircleShape)
+                .background(accentColor),
+        )
         Text(
-            text = label.uppercase(),
-            fontFamily = MindyBodyFont,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 10.sp,
-            letterSpacing = 0.7.sp,
-            color = accentColor,
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+            text = label,
+            style = TextStyle(
+                fontFamily = MindyBodyFont,
+                fontWeight = FontWeight.Medium,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                letterSpacing = 0.sp,
+                color = palette.textSecondary,
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -448,14 +448,14 @@ fun BiomarkerSparkBar(
     fraction: Float,
     accentColor: Color,
     modifier: Modifier = Modifier,
-    height: Dp = 6.dp,
+    height: Dp = 4.dp,
     secondaryColor: Color = accentColor,
 ) {
     val palette = LocalMindyPalette.current
     val clamped = fraction.coerceIn(0f, 1f)
     val animated by animateFloatAsState(
         targetValue = clamped,
-        animationSpec = tween(550, easing = FastOutSlowInEasing),
+        animationSpec = tween(MindyMotion.DurationSlow, easing = MindyMotion.Easing),
         label = "sparkBar",
     )
 
@@ -463,7 +463,7 @@ fun BiomarkerSparkBar(
         modifier = modifier
             .fillMaxWidth()
             .height(height)
-            .clip(RoundedCornerShape(999.dp))
+            .clip(RoundedCornerShape(4.dp))
             .background(palette.surfaceElevated),
     ) {
         if (animated > 0.005f) {
@@ -471,8 +471,8 @@ fun BiomarkerSparkBar(
                 modifier = Modifier
                     .fillMaxWidth(animated)
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(Brush.horizontalGradient(listOf(accentColor, secondaryColor))),
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(accentColor),
             )
         }
     }
@@ -490,7 +490,7 @@ fun MindyStickyTopBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 14.dp),
+            .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
@@ -510,7 +510,7 @@ fun MindyStickyTopBar(
                     color = palette.textPrimary,
                 )
                 if (!subtitle.isNullOrBlank()) {
-                    Spacer(Modifier.height(2.dp))
+                    Spacer(Modifier.height(4.dp))
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.bodyMedium,
@@ -535,16 +535,16 @@ fun HexagonalCrestBadge(
     val palette = LocalMindyPalette.current
     Surface(
         modifier = modifier.size(64.dp),
-        shape = RoundedCornerShape(18.dp),
-        color = palette.ritualViolet.copy(alpha = 0.14f),
-        border = BorderStroke(1.dp, palette.ritualViolet.copy(alpha = 0.35f)),
+        shape = RoundedCornerShape(16.dp),
+        color = palette.surfaceCard,
+        border = BorderStroke(1.dp, palette.hairline),
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = palette.ritualVioletSoft,
-                modifier = Modifier.size(30.dp),
+                tint = palette.textPrimary,
+                modifier = Modifier.size(28.dp),
             )
         }
     }
@@ -564,61 +564,80 @@ fun MindyFloatingDock(
 ) {
     val palette = LocalMindyPalette.current
     Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        shape = RoundedCornerShape(999.dp),
+        modifier = modifier.fillMaxWidth(),
         color = palette.surfaceDock,
-        border = BorderStroke(1.dp, palette.hairline),
-        shadowElevation = if (palette.isDark) 0.dp else 6.dp,
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+                .navigationBarsPadding(),
         ) {
-            items.forEach { item ->
-                val bg by animateColorAsState(
-                    targetValue = if (item.selected) palette.ritualViolet else Color.Transparent,
-                    animationSpec = tween(180),
-                    label = "dockBg",
-                )
-                val fg by animateColorAsState(
-                    targetValue = if (item.selected) Color.White else palette.textSecondary,
-                    animationSpec = tween(180),
-                    label = "dockFg",
-                )
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(bg)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = item.onClick,
-                        )
-                        .padding(vertical = 8.dp, horizontal = 2.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Icon(
-                        imageVector = item.icon,
-                        contentDescription = item.label,
-                        tint = fg,
-                        modifier = Modifier.size(19.dp),
+            HorizontalDivider(thickness = 1.dp, color = palette.hairline)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(60.dp)
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                items.forEach { item ->
+                    val bg by animateColorAsState(
+                        targetValue = if (item.selected) palette.surfaceElevated else Color.Transparent,
+                        animationSpec = tween(MindyMotion.DurationFast, easing = MindyMotion.Easing),
+                        label = "dockBg",
                     )
-                    Text(
-                        text = item.label,
-                        fontFamily = MindyBodyFont,
-                        fontWeight = if (item.selected) FontWeight.SemiBold else FontWeight.Medium,
-                        fontSize = 10.sp,
-                        color = fg,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    val fg by animateColorAsState(
+                        targetValue = if (item.selected) palette.textPrimary else palette.textMuted,
+                        animationSpec = tween(MindyMotion.DurationFast, easing = MindyMotion.Easing),
+                        label = "dockFg",
                     )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(bg)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = item.onClick,
+                            ),
+                    ) {
+                        if (item.selected) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .width(16.dp)
+                                    .height(2.dp)
+                                    .background(palette.accent),
+                            )
+                        }
+                        Column(
+                            modifier = Modifier.align(Alignment.Center),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Icon(
+                                imageVector = item.icon,
+                                contentDescription = item.label,
+                                tint = fg,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Text(
+                                text = item.label,
+                                style = TextStyle(
+                                    fontFamily = MindyBodyFont,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp,
+                                    color = fg,
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -647,7 +666,7 @@ fun MindyPrimaryButton(
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
     enabled: Boolean = true,
-    height: Dp = 52.dp,
+    height: Dp = 48.dp,
     useHyperAmberGradient: Boolean = true,
 ) {
     val palette = LocalMindyPalette.current
@@ -655,14 +674,14 @@ fun MindyPrimaryButton(
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed && enabled) 0.98f else 1f,
-        animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMedium),
+        animationSpec = tween(MindyMotion.DurationFast, easing = MindyMotion.Easing),
         label = "btnScale",
     )
-    val fillColor = if (useHyperAmberGradient) palette.ritualViolet else accentColor
-    val contentColor = when {
-        !palette.isDark -> Color.White
-        fillColor == palette.ritualViolet || fillColor == palette.activityOrange -> Color.White
-        else -> Color(0xFF0B0D14)
+    val fillColor = if (useHyperAmberGradient) palette.textPrimary else accentColor
+    val contentColor = if (useHyperAmberGradient) {
+        palette.canvas
+    } else {
+        if (fillColor.luminance() > 0.45f) Color(0xFF141415) else Color.White
     }
 
     Surface(
@@ -673,20 +692,20 @@ fun MindyPrimaryButton(
                 scaleY = scale
                 alpha = if (enabled) 1f else 0.45f
             }
-            .clip(RoundedCornerShape(999.dp))
+            .clip(RoundedCornerShape(10.dp))
             .clickable(
                 enabled = enabled,
                 interactionSource = interactionSource,
                 indication = null,
                 onClick = onClick,
             ),
-        shape = RoundedCornerShape(999.dp),
+        shape = RoundedCornerShape(10.dp),
         color = fillColor,
     ) {
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 20.dp),
+                .padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -701,10 +720,13 @@ fun MindyPrimaryButton(
             }
             Text(
                 text = text,
-                fontFamily = MindyDisplayFont,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 15.sp,
-                color = contentColor,
+                style = TextStyle(
+                    fontFamily = MindyBodyFont,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 15.sp,
+                    lineHeight = 20.sp,
+                    color = contentColor,
+                ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -719,7 +741,7 @@ fun MindyGlassButton(
     modifier: Modifier = Modifier,
     borderColor: Color = MindyColors.Hairline,
     textColor: Color = MindyColors.TextPrimary,
-    height: Dp = 50.dp,
+    height: Dp = 48.dp,
 ) {
     val palette = LocalMindyPalette.current
     val resolvedBorder = if (borderColor == MindyColors.Hairline || borderColor == MindyColors.MetallicSilver.copy(alpha = 0.42f)) {
@@ -731,24 +753,27 @@ fun MindyGlassButton(
     Surface(
         modifier = modifier
             .height(height)
-            .clip(RoundedCornerShape(999.dp))
+            .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(999.dp),
+        shape = RoundedCornerShape(10.dp),
         color = palette.surfaceElevated,
         border = BorderStroke(1.dp, resolvedBorder),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 20.dp),
+                .padding(horizontal = 16.dp),
             contentAlignment = Alignment.Center,
         ) {
             Text(
                 text = text,
-                fontFamily = MindyDisplayFont,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 14.sp,
-                color = resolvedText,
+                style = TextStyle(
+                    fontFamily = MindyBodyFont,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    color = resolvedText,
+                ),
                 maxLines = 1,
             )
         }
@@ -765,16 +790,17 @@ fun CircularGlassIconButton(
     content: @Composable () -> Unit,
 ) {
     val palette = LocalMindyPalette.current
+    val shape = RoundedCornerShape(10.dp)
     Surface(
         modifier = modifier
             .size(size)
-            .clip(CircleShape)
+            .clip(shape)
             .clickable(onClick = onClick),
-        shape = CircleShape,
-        color = if (active) accentColor.copy(alpha = 0.14f) else palette.surfaceCard,
+        shape = shape,
+        color = if (active) palette.surfaceElevated else palette.surfaceCard,
         border = BorderStroke(
             width = 1.dp,
-            color = if (active) accentColor.copy(alpha = 0.45f) else palette.hairline,
+            color = if (active) palette.hairlineStrong else palette.hairline,
         ),
     ) {
         Box(contentAlignment = Alignment.Center) {
@@ -798,43 +824,25 @@ fun MindyTopBrandBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Surface(
-                modifier = Modifier.size(32.dp),
-                shape = CircleShape,
-                color = palette.ritualViolet.copy(alpha = 0.14f),
-                border = BorderStroke(1.dp, palette.ritualViolet.copy(alpha = 0.28f)),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.Psychology,
-                        contentDescription = null,
-                        tint = palette.ritualVioletSoft,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
-            Text(
-                text = "Mindy",
+        Text(
+            text = "Mindy",
+            style = TextStyle(
                 fontFamily = MindyDisplayFont,
-                fontWeight = FontWeight.Bold,
-                fontSize = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 16.sp,
+                lineHeight = 20.sp,
                 color = palette.textPrimary,
-            )
-        }
+            ),
+        )
         CircularGlassIconButton(
             onClick = onToggleAudio,
             active = !isAudioMuted,
-            accentColor = palette.speedCyan,
-            size = 38.dp,
+            size = 40.dp,
         ) {
             Icon(
                 imageVector = if (isAudioMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
                 contentDescription = if (isAudioMuted) "Unmute audio" else "Mute audio",
-                tint = if (isAudioMuted) palette.textMuted else palette.textPrimary,
+                tint = if (isAudioMuted) palette.textMuted else palette.textSecondary,
                 modifier = Modifier.size(18.dp),
             )
         }

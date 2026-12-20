@@ -8,10 +8,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoGraph
@@ -26,16 +24,13 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.evertrail.mindy.core.designsystem.DockItemSpec
 import com.evertrail.mindy.core.designsystem.LocalMindyPalette
 import com.evertrail.mindy.core.designsystem.MindyFloatingDock
+import com.evertrail.mindy.core.designsystem.MindyMotion
 import com.evertrail.mindy.core.neuro.CognitiveCategory
 import com.evertrail.mindy.core.neuro.GameId
 import com.evertrail.mindy.engine.gamehost.GameHostScreen
@@ -84,7 +79,7 @@ fun MindyRootScreen(
     if (playingPlugin != null) {
         val hasNextInQueue = activeQueue.isNotEmpty() && queueIndex < activeQueue.lastIndex
         val stepLabel = if (hasNextInQueue) {
-            "Next (${queueIndex + 2}/${activeQueue.size}) · $queueName →"
+            "Next (${queueIndex + 2}/${activeQueue.size}) · $queueName"
         } else {
             null
         }
@@ -124,19 +119,22 @@ fun MindyRootScreen(
         return
     }
 
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxSize()
             .background(palette.canvas),
     ) {
         Box(
             modifier = Modifier
-                .fillMaxSize()
+                .weight(1f)
                 .statusBarsPadding(),
         ) {
             AnimatedContent(
                 targetState = activeTab,
-                transitionSpec = { fadeIn(tween(200)).togetherWith(fadeOut(tween(140))) },
+                transitionSpec = {
+                    fadeIn(tween(MindyMotion.DurationMedium, easing = MindyMotion.Easing))
+                        .togetherWith(fadeOut(tween(MindyMotion.DurationFast, easing = MindyMotion.Easing)))
+                },
                 label = "bottomTabTransition",
             ) { tab ->
                 when (tab) {
@@ -247,22 +245,6 @@ fun MindyRootScreen(
             }
         }
 
-        // Subtle bottom fade behind the floating 5-tab pill dock
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(86.dp)
-                .align(Alignment.BottomCenter)
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color.Transparent,
-                            palette.canvasDeep.copy(alpha = if (palette.isDark) 0.94f else 0.85f),
-                        ),
-                    ),
-                ),
-        )
-
         MindyFloatingDock(
             items = BottomTab.entries.map { tab ->
                 DockItemSpec(
@@ -272,9 +254,6 @@ fun MindyRootScreen(
                     onClick = { activeTab = tab },
                 )
             },
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding(),
         )
     }
 }

@@ -7,12 +7,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,13 +17,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -41,7 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -51,6 +46,7 @@ import com.evertrail.mindy.core.designsystem.DualModeRadarChart
 import com.evertrail.mindy.core.designsystem.LocalMindyPalette
 import com.evertrail.mindy.core.designsystem.MindyBodyFont
 import com.evertrail.mindy.core.designsystem.MindyDisplayFont
+import com.evertrail.mindy.core.designsystem.MindyMonoFont
 import com.evertrail.mindy.core.designsystem.RadarAxisUi
 import com.evertrail.mindy.core.designsystem.SegmentedPillToggle
 import com.evertrail.mindy.core.designsystem.SmoothAreaTrendChart
@@ -63,7 +59,6 @@ import com.evertrail.mindy.core.neuro.GameCatalog
 import com.evertrail.mindy.core.neuro.GameId
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProgressScreen(
     profile: CognitiveProfileSummary,
@@ -75,7 +70,8 @@ fun ProgressScreen(
     val palette = LocalMindyPalette.current
     var infoExpanded by remember { mutableStateOf(false) }
     var radarMode by remember { mutableIntStateOf(0) } // 0 = Domains, 1 = Biomarkers
-    var trendRange by remember { mutableIntStateOf(0) } // 0 = 7 Sessions, 1 = 30 Days
+    var trendRange by remember { mutableIntStateOf(0) } // 0 = 7 runs, 1 = 30 days
+    var trendMetric by remember { mutableIntStateOf(0) } // 0 = Reaction time, 1 = Accuracy
 
     val radarAxes = remember(radarMode, profile, biomarkers, palette) {
         if (radarMode == 0) {
@@ -125,37 +121,43 @@ fun ProgressScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(palette.canvas),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 108.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         // Header
         item {
-            Column {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = "Cognitive Profile",
-                    fontFamily = MindyDisplayFont,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 26.sp,
-                    color = palette.textPrimary,
+                    text = "Cognitive profile",
+                    style = TextStyle(
+                        fontFamily = MindyDisplayFont,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 24.sp,
+                        lineHeight = 28.sp,
+                        color = palette.textPrimary,
+                    ),
                 )
-                Spacer(Modifier.height(2.dp))
                 Text(
-                    text = "Calibrated performance & clinical biomarkers",
-                    fontFamily = MindyBodyFont,
-                    fontSize = 13.sp,
-                    color = palette.textSecondary,
+                    text = "Calibrated scores & biomarkers",
+                    style = TextStyle(
+                        fontFamily = MindyBodyFont,
+                        fontWeight = FontWeight.Normal,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        color = palette.textSecondary,
+                    ),
                 )
             }
         }
 
-        // Collapsible "Understanding Your 5 Dimensions"
+        // Collapsible scoring explanation
         item {
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
+                    .clip(RoundedCornerShape(12.dp))
                     .clickable { infoExpanded = !infoExpanded },
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(12.dp),
                 color = palette.surfaceCard,
                 border = BorderStroke(1.dp, palette.hairline),
             ) {
@@ -165,42 +167,37 @@ fun ProgressScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Psychology,
-                                contentDescription = null,
-                                tint = palette.ritualVioletSoft,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Text(
-                                text = "Understanding Your 5 Dimensions",
-                                fontFamily = MindyDisplayFont,
-                                fontWeight = FontWeight.SemiBold,
+                        Text(
+                            text = "How scoring works",
+                            style = TextStyle(
+                                fontFamily = MindyBodyFont,
+                                fontWeight = FontWeight.Medium,
                                 fontSize = 14.sp,
+                                lineHeight = 20.sp,
                                 color = palette.textPrimary,
-                            )
-                        }
+                            ),
+                        )
                         Icon(
                             imageVector = if (infoExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                             contentDescription = null,
-                            tint = palette.textSecondary,
+                            tint = palette.textMuted,
+                            modifier = Modifier.size(18.dp),
                         )
                     }
                     AnimatedVisibility(visible = infoExpanded) {
                         Column(
                             modifier = Modifier.padding(top = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text(
-                                text = "Scores reflect adaptive staircase equilibrium (78–82% ZPD) rather than arbitrary point totals. Baselines lock after 5 calibrated sessions per domain.",
-                                fontFamily = MindyBodyFont,
-                                fontSize = 12.sp,
-                                lineHeight = 18.sp,
-                                color = palette.textSecondary,
+                                text = "Scores reflect adaptive staircase equilibrium (78–82% ZPD) rather than point totals. Baselines lock after 5 sessions per domain.",
+                                style = TextStyle(
+                                    fontFamily = MindyBodyFont,
+                                    fontWeight = FontWeight.Normal,
+                                    fontSize = 13.sp,
+                                    lineHeight = 19.sp,
+                                    color = palette.textSecondary,
+                                ),
                             )
                             listOf(
                                 "Focus" to "Attention stability, visual scanning, and impulse braking.",
@@ -210,10 +207,14 @@ fun ProgressScreen(
                                 "Flexibility" to "Cued task-switching cost and mental adaptation.",
                             ).forEach { (name, desc) ->
                                 Text(
-                                    text = "• $name: $desc",
-                                    fontFamily = MindyBodyFont,
-                                    fontSize = 12.sp,
-                                    color = palette.textMuted,
+                                    text = "$name — $desc",
+                                    style = TextStyle(
+                                        fontFamily = MindyBodyFont,
+                                        fontWeight = FontWeight.Normal,
+                                        fontSize = 12.sp,
+                                        lineHeight = 18.sp,
+                                        color = palette.textMuted,
+                                    ),
                                 )
                             }
                         }
@@ -222,149 +223,196 @@ fun ProgressScreen(
             }
         }
 
-        // Hero Dual-Mode Radar Card + 5 Clinical Biomarker Pills
+        // Hero Radar + Biomarker Table
         item {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(22.dp),
-                color = palette.surfaceCard,
-                border = BorderStroke(1.dp, palette.hairline),
-            ) {
-                Column(
-                    modifier = Modifier.padding(18.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    SegmentedPillToggle(
-                        options = listOf("5 Domains", "Biomarkers"),
-                        selectedIndex = radarMode,
-                        onSelect = { radarMode = it },
-                    )
-
-                    DualModeRadarChart(
-                        axes = radarAxes,
-                        fillColor = if (radarMode == 0) palette.speedCyan else palette.ritualVioletSoft,
-                        secondaryColor = if (radarMode == 0) palette.activityOrange else palette.flexEmerald,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(228.dp),
-                    )
-
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        BiomarkerChip("Stability (IIV)", biomarkers.focusStabilityScore?.let { "$it/100" } ?: "—", palette.focusSky)
-                        BiomarkerChip("Switch Agility", biomarkers.switchAgilityMs?.let { "$it ms" } ?: "—", palette.flexEmerald)
-                        BiomarkerChip("Brake (SSRT)", biomarkers.impulseBrakeMs?.let { "$it ms" } ?: "—", palette.signalCoral)
-                        BiomarkerChip("Working Span", biomarkers.workingSpanLevel?.let { "T${it.roundToInt()}" } ?: "—", palette.memoryViolet)
-                        BiomarkerChip("Bias Resistance", biomarkers.biasResistanceScore?.let { "$it%" } ?: "—", palette.speedCyan)
-                    }
-                }
-            }
-        }
-
-        // Domain Breakdown Section
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "Domain Breakdown",
-                    fontFamily = MindyDisplayFont,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 18.sp,
-                    color = palette.textPrimary,
-                )
-                Text(
-                    text = "Baseline requires 5 sessions",
-                    fontFamily = MindyBodyFont,
-                    fontSize = 11.sp,
-                    color = palette.textMuted,
-                )
-            }
-        }
-
-        items(
-            items = listOf(
-                CognitiveCategory.SPEED,
-                CognitiveCategory.MEMORY,
-                CognitiveCategory.FOCUS,
-                CognitiveCategory.FLEXIBILITY,
-                CognitiveCategory.LOGIC,
-            ),
-            key = { it.name },
-        ) { cat ->
-            val m = profile.domainFor(cat)
-            val accent = cat.accentColor(palette)
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
                 color = palette.surfaceCard,
                 border = BorderStroke(1.dp, palette.hairline),
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(IntrinsicSize.Min),
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .width(4.dp)
-                            .fillMaxHeight()
-                            .background(accent),
+                    SegmentedPillToggle(
+                        options = listOf("5 domains", "Biomarkers"),
+                        selectedIndex = radarMode,
+                        onSelect = { radarMode = it },
                     )
-                    Column(
+
+                    DualModeRadarChart(
+                        axes = radarAxes,
+                        fillColor = palette.accent,
+                        secondaryColor = palette.accent,
                         modifier = Modifier
-                            .weight(1f)
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = cat.displayName,
-                                fontFamily = MindyDisplayFont,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 15.sp,
-                                color = palette.textPrimary,
-                            )
-                            val status = when {
-                                m.isCalibrated -> "${m.score0To100}/100 · T${m.currentTier} · Calibrated"
-                                m.sessionsCount > 0 -> "${m.score0To100}/100 · T${m.currentTier} · Calibrating ${m.calibrationProgress}/5"
-                                else -> "— · Baseline Pending 0/5"
+                            .fillMaxWidth()
+                            .height(240.dp),
+                    )
+
+                    HorizontalDivider(thickness = 1.dp, color = palette.hairline)
+
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        val rows = listOf(
+                            Triple("Stability (IIV)", biomarkers.focusStabilityScore?.let { "$it/100" } ?: "—", palette.focusSky),
+                            Triple("Switch agility", biomarkers.switchAgilityMs?.let { "$it ms" } ?: "—", palette.flexEmerald),
+                            Triple("Brake (SSRT)", biomarkers.impulseBrakeMs?.let { "$it ms" } ?: "—", palette.signalCoral),
+                            Triple("Working span", biomarkers.workingSpanLevel?.let { "T${it.roundToInt()}" } ?: "—", palette.memoryViolet),
+                            Triple("Bias resistance", biomarkers.biasResistanceScore?.let { "$it%" } ?: "—", palette.speedCyan),
+                        )
+                        rows.forEachIndexed { idx, (label, value, dot) ->
+                            BiomarkerRow(label = label, value = value, dotColor = dot)
+                            if (idx < rows.lastIndex) {
+                                HorizontalDivider(thickness = 1.dp, color = palette.hairline)
                             }
-                            Text(
-                                text = status,
-                                fontFamily = MindyBodyFont,
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 11.sp,
-                                color = palette.textSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
                         }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(5.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(palette.surfaceElevated),
-                        ) {
+                    }
+                }
+            }
+        }
+
+        // Domain Breakdown
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Domain breakdown",
+                        style = TextStyle(
+                            fontFamily = MindyDisplayFont,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 16.sp,
+                            lineHeight = 22.sp,
+                            color = palette.textPrimary,
+                        ),
+                    )
+                    Text(
+                        text = "5 sessions per baseline",
+                        style = TextStyle(
+                            fontFamily = MindyBodyFont,
+                            fontWeight = FontWeight.Normal,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            color = palette.textMuted,
+                        ),
+                    )
+                }
+
+                val order = listOf(
+                    CognitiveCategory.SPEED,
+                    CognitiveCategory.MEMORY,
+                    CognitiveCategory.FOCUS,
+                    CognitiveCategory.FLEXIBILITY,
+                    CognitiveCategory.LOGIC,
+                )
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = palette.surfaceCard,
+                    border = BorderStroke(1.dp, palette.hairline),
+                ) {
+                    Column {
+                        order.forEachIndexed { idx, cat ->
+                            val m = profile.domainFor(cat)
+                            val accent = cat.accentColor(palette)
+                            val status = when {
+                                m.isCalibrated -> "${m.score0To100}/100 · T${m.currentTier}"
+                                m.sessionsCount > 0 -> "${m.score0To100}/100 · ${m.calibrationProgress}/5"
+                                else -> "0/5"
+                            }
                             val frac = ((m.score0To100 ?: 0) / 100f).coerceIn(0f, 1f)
-                            if (frac > 0f) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(6.dp)
+                                                .clip(CircleShape)
+                                                .background(accent),
+                                        )
+                                        Text(
+                                            text = cat.displayName,
+                                            style = TextStyle(
+                                                fontFamily = MindyBodyFont,
+                                                fontWeight = FontWeight.Medium,
+                                                fontSize = 14.sp,
+                                                lineHeight = 20.sp,
+                                                color = palette.textPrimary,
+                                            ),
+                                        )
+                                    }
+                                    Text(
+                                        text = status,
+                                        style = TextStyle(
+                                            fontFamily = MindyMonoFont,
+                                            fontWeight = FontWeight.Normal,
+                                            fontSize = 12.sp,
+                                            lineHeight = 16.sp,
+                                            fontFeatureSettings = "tnum",
+                                            color = palette.textSecondary,
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+
+                                // Bar with subtle 80% ZPD benchmark tick
                                 Box(
                                     modifier = Modifier
-                                        .fillMaxWidth(frac)
-                                        .fillMaxHeight()
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .background(accent),
+                                        .fillMaxWidth()
+                                        .height(8.dp),
+                                    contentAlignment = Alignment.CenterStart,
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(4.dp)
+                                            .clip(RoundedCornerShape(2.dp))
+                                            .background(palette.surfaceElevated),
+                                    ) {
+                                        if (frac > 0f) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth(frac)
+                                                    .fillMaxHeight()
+                                                    .clip(RoundedCornerShape(2.dp))
+                                                    .background(if (m.isCalibrated) accent else palette.textMuted),
+                                            )
+                                        }
+                                    }
+                                    Row(modifier = Modifier.fillMaxWidth()) {
+                                        Box(modifier = Modifier.weight(0.8f))
+                                        Box(
+                                            modifier = Modifier
+                                                .width(1.dp)
+                                                .height(8.dp)
+                                                .background(palette.hairlineStrong),
+                                        )
+                                        Box(modifier = Modifier.weight(0.2f))
+                                    }
+                                }
+                            }
+                            if (idx < order.lastIndex) {
+                                HorizontalDivider(
+                                    thickness = 1.dp,
+                                    color = palette.hairline,
+                                    modifier = Modifier.padding(horizontal = 16.dp),
                                 )
                             }
                         }
@@ -373,239 +421,208 @@ fun ProgressScreen(
             }
         }
 
-        // Performance Trends Header + Segmented Pill
+        // Single Dominant Switchable Performance Trend Card
         item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "Performance Trends",
-                    fontFamily = MindyDisplayFont,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 18.sp,
-                    color = palette.textPrimary,
-                )
-                SegmentedPillToggle(
-                    options = listOf("7 Runs", "30 Days"),
-                    selectedIndex = trendRange,
-                    onSelect = { trendRange = it },
-                )
-            }
-        }
-
-        // Reaction Time Area Line Chart
-        item {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                color = palette.surfaceCard,
-                border = BorderStroke(1.dp, palette.hairline),
-            ) {
-                Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Reaction Time (ms)",
-                                fontFamily = MindyDisplayFont,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 15.sp,
-                                color = palette.textPrimary,
-                            )
-                            Text(
-                                text = "Lower is faster",
-                                fontFamily = MindyBodyFont,
-                                fontSize = 11.sp,
-                                color = palette.textMuted,
-                            )
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = palette.activityOrange.copy(alpha = 0.12f),
-                            border = BorderStroke(1.dp, palette.activityOrange.copy(alpha = 0.35f)),
-                        ) {
-                            Text(
-                                text = if (baselineLatencyMs > 0L) "Calibrated · -${baselineLatencyMs}ms" else "Uncalibrated",
-                                fontFamily = MindyBodyFont,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 10.sp,
-                                color = palette.activityOrange,
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                            )
-                        }
-                    }
-                    SmoothAreaTrendChart(
-                        points = rtPoints.map { TrendPointUi(it.label, it.value) },
-                        lineColor = palette.activityOrange,
-                        yRange = rtRange,
-                        yFormatter = { "${it.roundToInt()}ms" },
-                        modifier = Modifier.height(168.dp),
-                    )
-                }
-            }
-        }
-
-        // Accuracy Area Line Chart with 78-82% Optimal ZPD Band
-        item {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                color = palette.surfaceCard,
-                border = BorderStroke(1.dp, palette.hairline),
-            ) {
-                Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Accuracy (%)",
-                                fontFamily = MindyDisplayFont,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 15.sp,
-                                color = palette.textPrimary,
-                            )
-                            Text(
-                                text = "Adaptive staircase keeps you challenged",
-                                fontFamily = MindyBodyFont,
-                                fontSize = 11.sp,
-                                color = palette.textMuted,
-                            )
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = palette.speedCyan.copy(alpha = 0.12f),
-                            border = BorderStroke(1.dp, palette.speedCyan.copy(alpha = 0.35f)),
-                        ) {
-                            Text(
-                                text = "ZPD: 78–82%",
-                                fontFamily = MindyBodyFont,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 10.sp,
-                                color = palette.speedCyan,
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                            )
-                        }
-                    }
-                    SmoothAreaTrendChart(
-                        points = accPoints.map { TrendPointUi(it.label, it.value) },
-                        lineColor = palette.speedCyan,
-                        yRange = 25f..100f,
-                        yFormatter = { "${it.roundToInt()}%" },
-                        targetBand = 78f..82f,
-                        targetBandLabel = "Target ZPD",
-                        modifier = Modifier.height(168.dp),
-                    )
-                }
-            }
-        }
-
-        // Recent Sessions & Earned Strategy Cards
-        item {
-            Text(
-                text = "Recent Sessions",
-                fontFamily = MindyDisplayFont,
-                fontWeight = FontWeight.Bold,
-                fontSize = 18.sp,
-                color = palette.textPrimary,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-        }
-
-        if (recentSessions.isEmpty()) {
-            item {
-                Surface(
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
-                    color = palette.surfaceCard,
-                    border = BorderStroke(1.dp, palette.hairline),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "No completed sessions yet. Launch Today's Cognitive Ritual from the Dashboard to earn your first strategy card.",
-                        fontFamily = MindyBodyFont,
-                        fontSize = 13.sp,
-                        color = palette.textSecondary,
-                        modifier = Modifier.padding(18.dp),
+                        text = "Performance trend",
+                        style = TextStyle(
+                            fontFamily = MindyDisplayFont,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 16.sp,
+                            lineHeight = 22.sp,
+                            color = palette.textPrimary,
+                        ),
+                    )
+                    SegmentedPillToggle(
+                        options = listOf("7 runs", "30 days"),
+                        selectedIndex = trendRange,
+                        onSelect = { trendRange = it },
                     )
                 }
-            }
-        } else {
-            items(items = recentSessions.take(8), key = { it.id }) { session ->
-                val spec = runCatching { GameCatalog.get(GameId.valueOf(session.gameId)) }.getOrNull()
-                val accent = spec?.category?.accentColor(palette) ?: palette.ritualVioletSoft
-                val rtLabel = if (session.medianRtMs > 0L) "${session.medianRtMs} ms" else "—"
-                val accPct = (session.accuracy * 100f).roundToInt()
 
                 Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable { spec?.let { onLaunchGame(it.id) } },
+                    modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
                     color = palette.surfaceCard,
                     border = BorderStroke(1.dp, palette.hairline),
                 ) {
                     Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(7.dp)
-                                        .clip(CircleShape)
-                                        .background(accent),
-                                )
-                                Text(
-                                    text = "${spec?.title ?: session.gameId} · $accPct% · $rtLabel",
-                                    fontFamily = MindyDisplayFont,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 13.sp,
-                                    color = palette.textPrimary,
-                                )
-                            }
-                            Text(
-                                text = "T${session.endTier}",
-                                fontFamily = MindyBodyFont,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 11.sp,
-                                color = accent,
+                        SegmentedPillToggle(
+                            options = listOf("Reaction time", "Accuracy"),
+                            selectedIndex = trendMetric,
+                            onSelect = { trendMetric = it },
+                        )
+
+                        val metaText = if (trendMetric == 0) {
+                            val calib = if (baselineLatencyMs > 0L) "Calibrated (-${baselineLatencyMs} ms)" else "Uncalibrated"
+                            "Lower is faster · $calib"
+                        } else {
+                            "Adaptive staircase · Target 78–82% ZPD"
+                        }
+                        Text(
+                            text = metaText,
+                            style = TextStyle(
+                                fontFamily = MindyMonoFont,
+                                fontWeight = FontWeight.Normal,
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp,
+                                fontFeatureSettings = "tnum",
+                                color = palette.textMuted,
+                            ),
+                        )
+
+                        if (trendMetric == 0) {
+                            SmoothAreaTrendChart(
+                                points = rtPoints.map { TrendPointUi(it.label, it.value) },
+                                lineColor = palette.accent,
+                                yRange = rtRange,
+                                yFormatter = { "${it.roundToInt()} ms" },
+                                modifier = Modifier.height(220.dp),
+                            )
+                        } else {
+                            SmoothAreaTrendChart(
+                                points = accPoints.map { TrendPointUi(it.label, it.value) },
+                                lineColor = palette.accent,
+                                yRange = 25f..100f,
+                                yFormatter = { "${it.roundToInt()}%" },
+                                targetBand = 78f..82f,
+                                targetBandLabel = "78–82% ZPD",
+                                modifier = Modifier.height(220.dp),
                             )
                         }
-                        if (session.strategyCard.isNotBlank()) {
-                            Text(
-                                text = "“${session.strategyCard}”",
+                    }
+                }
+            }
+        }
+
+        // Recent Sessions
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Recent sessions",
+                    style = TextStyle(
+                        fontFamily = MindyDisplayFont,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 16.sp,
+                        lineHeight = 22.sp,
+                        color = palette.textPrimary,
+                    ),
+                )
+
+                if (recentSessions.isEmpty()) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        color = palette.surfaceCard,
+                        border = BorderStroke(1.dp, palette.hairline),
+                    ) {
+                        Text(
+                            text = "No completed sessions yet. Launch the daily circuit from Dashboard to record your first run.",
+                            style = TextStyle(
                                 fontFamily = MindyBodyFont,
-                                fontStyle = FontStyle.Italic,
-                                fontSize = 12.sp,
-                                lineHeight = 17.sp,
+                                fontWeight = FontWeight.Normal,
+                                fontSize = 13.sp,
+                                lineHeight = 19.sp,
                                 color = palette.textSecondary,
-                            )
+                            ),
+                            modifier = Modifier.padding(16.dp),
+                        )
+                    }
+                } else {
+                    val shown = recentSessions.take(8)
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        color = palette.surfaceCard,
+                        border = BorderStroke(1.dp, palette.hairline),
+                    ) {
+                        Column {
+                            shown.forEachIndexed { idx, session ->
+                                val spec = runCatching { GameCatalog.get(GameId.valueOf(session.gameId)) }.getOrNull()
+                                val accent = spec?.category?.accentColor(palette) ?: palette.textMuted
+                                val rtLabel = if (session.medianRtMs > 0L) "${session.medianRtMs} ms" else "—"
+                                val accPct = (session.accuracy * 100f).roundToInt()
+
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { spec?.let { onLaunchGame(it.id) } }
+                                        .padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            modifier = Modifier.weight(1f),
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(6.dp)
+                                                    .clip(CircleShape)
+                                                    .background(accent),
+                                            )
+                                            Text(
+                                                text = spec?.title ?: session.gameId,
+                                                style = TextStyle(
+                                                    fontFamily = MindyBodyFont,
+                                                    fontWeight = FontWeight.Medium,
+                                                    fontSize = 14.sp,
+                                                    lineHeight = 20.sp,
+                                                    color = palette.textPrimary,
+                                                ),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        Text(
+                                            text = "$accPct% · $rtLabel · T${session.endTier}",
+                                            style = TextStyle(
+                                                fontFamily = MindyMonoFont,
+                                                fontWeight = FontWeight.Normal,
+                                                fontSize = 12.sp,
+                                                lineHeight = 16.sp,
+                                                fontFeatureSettings = "tnum",
+                                                color = palette.textSecondary,
+                                            ),
+                                            maxLines = 1,
+                                        )
+                                    }
+                                    if (session.strategyCard.isNotBlank()) {
+                                        Text(
+                                            text = session.strategyCard,
+                                            style = TextStyle(
+                                                fontFamily = MindyBodyFont,
+                                                fontWeight = FontWeight.Normal,
+                                                fontSize = 13.sp,
+                                                lineHeight = 18.sp,
+                                                color = palette.textSecondary,
+                                            ),
+                                            modifier = Modifier.padding(start = 14.dp),
+                                        )
+                                    }
+                                }
+                                if (idx < shown.lastIndex) {
+                                    HorizontalDivider(
+                                        thickness = 1.dp,
+                                        color = palette.hairline,
+                                        modifier = Modifier.padding(horizontal = 16.dp),
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -615,21 +632,22 @@ fun ProgressScreen(
 }
 
 @Composable
-private fun BiomarkerChip(
+private fun BiomarkerRow(
     label: String,
     value: String,
     dotColor: Color,
 ) {
     val palette = LocalMindyPalette.current
-    Surface(
-        shape = RoundedCornerShape(999.dp),
-        color = palette.surfaceElevated,
-        border = BorderStroke(1.dp, palette.hairline),
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(36.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Box(
                 modifier = Modifier
@@ -638,12 +656,26 @@ private fun BiomarkerChip(
                     .background(dotColor),
             )
             Text(
-                text = "$label · $value",
-                fontFamily = MindyBodyFont,
-                fontWeight = FontWeight.Medium,
-                fontSize = 11.sp,
-                color = palette.textPrimary,
+                text = label,
+                style = TextStyle(
+                    fontFamily = MindyBodyFont,
+                    fontWeight = FontWeight.Normal,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    color = palette.textSecondary,
+                ),
             )
         }
+        Text(
+            text = value,
+            style = TextStyle(
+                fontFamily = MindyMonoFont,
+                fontWeight = FontWeight.Medium,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                fontFeatureSettings = "tnum",
+                color = palette.textPrimary,
+            ),
+        )
     }
 }

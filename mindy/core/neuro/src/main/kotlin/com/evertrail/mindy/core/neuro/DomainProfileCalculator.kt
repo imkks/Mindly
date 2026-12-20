@@ -245,12 +245,12 @@ object DomainProfileCalculator {
         val recentTrendText = if (rtLast7.size >= 2) {
             val delta = (rtLast7.last().value - rtLast7.first().value).roundToInt()
             when {
-                delta < -10 -> "RT improved ${delta} ms over last ${rtLast7.size} runs"
-                delta > 10 -> "RT shifted +${delta} ms — prioritize rest or lower fatigue"
-                else -> "Steady reaction pace across last ${rtLast7.size} runs"
+                delta < -10 -> "${delta} ms vs first of ${rtLast7.size} runs"
+                delta > 10 -> "+${delta} ms vs first of ${rtLast7.size} runs"
+                else -> "Steady pace across last ${rtLast7.size} runs"
             }
         } else {
-            "Complete 2+ timed runs to unlock RT trend"
+            "Complete 2+ timed runs to compute RT trend"
         }
 
         val uncalibrated = domains.filter { !it.isCalibrated }.sortedBy { it.sessionsCount }

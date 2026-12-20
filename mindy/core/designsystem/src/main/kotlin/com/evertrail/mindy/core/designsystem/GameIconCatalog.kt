@@ -7,7 +7,7 @@ import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Landscape
 import androidx.compose.material.icons.rounded.Balance
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Casino
@@ -92,7 +92,7 @@ object GameIconCatalog {
         GameId.ECHO_GRID -> Icons.Rounded.GridView
         GameId.MARKET_RUN -> Icons.Rounded.ShoppingBasket
         GameId.ROOM_RECALL_3D -> Icons.Rounded.ViewInAr
-        GameId.SCENE_RECALL -> Icons.Rounded.AutoAwesome
+        GameId.SCENE_RECALL -> Icons.Rounded.Landscape
 
         // Flexibility (10)
         GameId.RULE_SWITCH -> Icons.AutoMirrored.Rounded.CompareArrows

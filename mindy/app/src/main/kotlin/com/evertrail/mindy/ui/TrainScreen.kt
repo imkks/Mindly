@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -24,8 +23,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -48,6 +47,7 @@ import com.evertrail.mindy.core.designsystem.GameIconCatalog
 import com.evertrail.mindy.core.designsystem.LocalMindyPalette
 import com.evertrail.mindy.core.designsystem.MindyBodyFont
 import com.evertrail.mindy.core.designsystem.MindyDisplayFont
+import com.evertrail.mindy.core.designsystem.MindyMonoFont
 import com.evertrail.mindy.core.designsystem.accentColor
 import com.evertrail.mindy.core.neuro.CognitiveCategory
 import com.evertrail.mindy.core.neuro.GameCatalog
@@ -107,25 +107,35 @@ fun TrainScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(palette.canvas),
-        contentPadding = PaddingValues(top = 14.dp, bottom = 108.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(top = 16.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         // Header
         item {
-            Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+            Column(
+                modifier = Modifier.padding(horizontal = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 Text(
-                    text = "Training Library",
-                    fontFamily = MindyDisplayFont,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 26.sp,
-                    color = palette.textPrimary,
+                    text = "Training library",
+                    style = TextStyle(
+                        fontFamily = MindyDisplayFont,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 24.sp,
+                        lineHeight = 28.sp,
+                        color = palette.textPrimary,
+                    ),
                 )
-                Spacer(Modifier.height(2.dp))
                 Text(
-                    text = "${allGames.size} adaptive neurological exercises · All unlocked",
-                    fontFamily = MindyBodyFont,
-                    fontSize = 13.sp,
-                    color = palette.textSecondary,
+                    text = "${allGames.size} exercises · 5 domains",
+                    style = TextStyle(
+                        fontFamily = MindyMonoFont,
+                        fontWeight = FontWeight.Normal,
+                        fontSize = 13.sp,
+                        lineHeight = 16.sp,
+                        fontFeatureSettings = "tnum",
+                        color = palette.textSecondary,
+                    ),
                 )
             }
         }
@@ -135,17 +145,18 @@ fun TrainScreen(
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
-                shape = RoundedCornerShape(14.dp),
+                    .padding(start = 20.dp, end = 20.dp, top = 8.dp)
+                    .height(44.dp),
+                shape = RoundedCornerShape(10.dp),
                 color = palette.surfaceCard,
                 border = BorderStroke(1.dp, palette.hairline),
             ) {
                 Row(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                        .fillMaxSize()
+                        .padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Search,
@@ -156,10 +167,14 @@ fun TrainScreen(
                     Box(modifier = Modifier.weight(1f)) {
                         if (searchQuery.isEmpty()) {
                             Text(
-                                text = "Search 51 games, Stroop, UFOV, N-Back...",
-                                fontFamily = MindyBodyFont,
-                                fontSize = 13.sp,
-                                color = palette.textMuted,
+                                text = "Search exercises",
+                                style = TextStyle(
+                                    fontFamily = MindyBodyFont,
+                                    fontWeight = FontWeight.Normal,
+                                    fontSize = 14.sp,
+                                    lineHeight = 20.sp,
+                                    color = palette.textMuted,
+                                ),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -170,10 +185,12 @@ fun TrainScreen(
                             singleLine = true,
                             textStyle = TextStyle(
                                 fontFamily = MindyBodyFont,
-                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Normal,
+                                fontSize = 14.sp,
+                                lineHeight = 20.sp,
                                 color = palette.textPrimary,
                             ),
-                            cursorBrush = SolidColor(palette.ritualViolet),
+                            cursorBrush = SolidColor(palette.accent),
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
@@ -183,7 +200,7 @@ fun TrainScreen(
                             contentDescription = "Clear search",
                             tint = palette.textMuted,
                             modifier = Modifier
-                                .size(16.dp)
+                                .size(18.dp)
                                 .clickable { searchQuery = "" },
                         )
                     }
@@ -191,7 +208,7 @@ fun TrainScreen(
             }
         }
 
-        // Horizontal filter pills
+        // Horizontal filter controls
         item {
             val pills = listOf(
                 TrainFilter.ALL to "All (51)",
@@ -206,30 +223,40 @@ fun TrainScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp),
+                    .padding(horizontal = 20.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 pills.forEach { (filter, label) ->
                     val selected = filter == selectedFilter
                     Surface(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
+                            .height(32.dp)
+                            .clip(RoundedCornerShape(8.dp))
                             .clickable { onSelectFilter(filter) },
-                        shape = RoundedCornerShape(999.dp),
+                        shape = RoundedCornerShape(8.dp),
                         color = if (selected) palette.textPrimary else palette.surfaceCard,
                         border = BorderStroke(
                             1.dp,
                             if (selected) palette.textPrimary else palette.hairline,
                         ),
                     ) {
-                        Text(
-                            text = label,
-                            fontFamily = MindyBodyFont,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 12.sp,
-                            color = if (selected) palette.canvas else palette.textSecondary,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                        )
+                        Box(
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = label,
+                                style = TextStyle(
+                                    fontFamily = MindyBodyFont,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp,
+                                    fontFeatureSettings = "tnum",
+                                    color = if (selected) palette.canvas else palette.textSecondary,
+                                ),
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
             }
@@ -244,10 +271,14 @@ fun TrainScreen(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = "No matching exercises found.",
-                        fontFamily = MindyBodyFont,
-                        fontSize = 14.sp,
-                        color = palette.textMuted,
+                        text = "No matching exercises",
+                        style = TextStyle(
+                            fontFamily = MindyBodyFont,
+                            fontWeight = FontWeight.Normal,
+                            fontSize = 14.sp,
+                            lineHeight = 20.sp,
+                            color = palette.textMuted,
+                        ),
                     )
                 }
             }
@@ -258,34 +289,41 @@ fun TrainScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 20.dp, end = 20.dp, top = 8.dp),
+                            .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 0.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .width(3.dp)
-                                    .height(16.dp)
-                                    .clip(RoundedCornerShape(999.dp))
+                                    .size(6.dp)
+                                    .clip(CircleShape)
                                     .background(accent),
                             )
                             Text(
                                 text = category.displayName,
-                                fontFamily = MindyDisplayFont,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 17.sp,
-                                color = palette.textPrimary,
+                                style = TextStyle(
+                                    fontFamily = MindyDisplayFont,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 15.sp,
+                                    lineHeight = 20.sp,
+                                    color = palette.textPrimary,
+                                ),
                             )
                         }
                         Text(
-                            text = "${games.size} ${if (games.size == 1) "exercise" else "exercises"}",
-                            fontFamily = MindyBodyFont,
-                            fontSize = 12.sp,
-                            color = palette.textMuted,
+                            text = "${games.size}",
+                            style = TextStyle(
+                                fontFamily = MindyMonoFont,
+                                fontWeight = FontWeight.Normal,
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp,
+                                fontFeatureSettings = "tnum",
+                                color = palette.textMuted,
+                            ),
                         )
                     }
                 }
@@ -313,36 +351,35 @@ private fun GameLibraryRow(
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalMindyPalette.current
-    val accent = spec.category.accentColor(palette)
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(12.dp),
         color = palette.surfaceCard,
         border = BorderStroke(1.dp, palette.hairline),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Surface(
-                modifier = Modifier.size(44.dp),
-                shape = RoundedCornerShape(12.dp),
-                color = accent.copy(alpha = 0.12f),
-                border = BorderStroke(1.dp, accent.copy(alpha = 0.25f)),
+                modifier = Modifier.size(40.dp),
+                shape = RoundedCornerShape(8.dp),
+                color = palette.surfaceElevated,
+                border = BorderStroke(1.dp, palette.hairline),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = GameIconCatalog.iconFor(spec.id),
                         contentDescription = null,
-                        tint = accent,
-                        modifier = Modifier.size(21.dp),
+                        tint = palette.textSecondary,
+                        modifier = Modifier.size(18.dp),
                     )
                 }
             }
@@ -350,56 +387,48 @@ private fun GameLibraryRow(
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = spec.title,
-                    fontFamily = MindyDisplayFont,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 15.sp,
-                    color = palette.textPrimary,
+                    style = TextStyle(
+                        fontFamily = MindyBodyFont,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 15.sp,
+                        lineHeight = 20.sp,
+                        color = palette.textPrimary,
+                    ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = spec.tagline,
-                    fontFamily = MindyBodyFont,
-                    fontSize = 12.sp,
-                    color = palette.textSecondary,
+                    style = TextStyle(
+                        fontFamily = MindyBodyFont,
+                        fontWeight = FontWeight.Normal,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        color = palette.textSecondary,
+                    ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
 
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = palette.surfaceElevated,
-                border = BorderStroke(1.dp, palette.hairline),
-            ) {
-                Text(
-                    text = "T$tier",
-                    fontFamily = MindyDisplayFont,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 11.sp,
-                    color = palette.textSecondary,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                )
-            }
-
-            Surface(
-                modifier = Modifier.size(34.dp),
-                shape = CircleShape,
-                color = if (completedToday) palette.flexEmerald.copy(alpha = 0.16f) else accent.copy(alpha = 0.12f),
-                border = BorderStroke(
-                    1.dp,
-                    if (completedToday) palette.flexEmerald.copy(alpha = 0.5f) else accent.copy(alpha = 0.35f),
+            Text(
+                text = "T$tier",
+                style = TextStyle(
+                    fontFamily = MindyMonoFont,
+                    fontWeight = FontWeight.Normal,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    fontFeatureSettings = "tnum",
+                    color = palette.textMuted,
                 ),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = if (completedToday) Icons.Rounded.Check else Icons.Rounded.PlayArrow,
-                        contentDescription = if (completedToday) "Completed today" else "Play",
-                        tint = if (completedToday) palette.flexEmerald else accent,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
+            )
+
+            Icon(
+                imageVector = if (completedToday) Icons.Rounded.Check else Icons.Rounded.ChevronRight,
+                contentDescription = if (completedToday) "Completed today" else "Open exercise",
+                tint = if (completedToday) palette.positive else palette.textMuted,
+                modifier = Modifier.size(18.dp),
+            )
         }
     }
 }

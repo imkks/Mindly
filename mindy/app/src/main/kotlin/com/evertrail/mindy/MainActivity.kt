@@ -22,8 +22,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(Color.parseColor("#0B0D14")),
-            navigationBarStyle = SystemBarStyle.dark(Color.parseColor("#0B0D14")),
+            statusBarStyle = SystemBarStyle.dark(Color.parseColor("#141415")),
+            navigationBarStyle = SystemBarStyle.dark(Color.parseColor("#141415")),
         )
         setContent {
             val viewModel: MindyViewModel = hiltViewModel()
@@ -35,9 +35,9 @@ class MainActivity : ComponentActivity() {
             }
             LaunchedEffect(useDark) {
                 val barStyle = if (useDark) {
-                    SystemBarStyle.dark(Color.parseColor("#0B0D14"))
+                    SystemBarStyle.dark(Color.parseColor("#141415"))
                 } else {
-                    SystemBarStyle.light(Color.parseColor("#F8FAFC"), Color.parseColor("#F8FAFC"))
+                    SystemBarStyle.light(Color.parseColor("#FAFAFA"), Color.parseColor("#FAFAFA"))
                 }
                 enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
             }

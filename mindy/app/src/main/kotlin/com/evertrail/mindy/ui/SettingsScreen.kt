@@ -14,12 +14,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -55,6 +55,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -62,6 +63,7 @@ import androidx.core.content.ContextCompat
 import com.evertrail.mindy.core.designsystem.LocalMindyPalette
 import com.evertrail.mindy.core.designsystem.MindyBodyFont
 import com.evertrail.mindy.core.designsystem.MindyDisplayFont
+import com.evertrail.mindy.core.designsystem.MindyMonoFont
 import com.evertrail.mindy.core.designsystem.MindyThemeMode
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -124,17 +126,20 @@ fun SettingsScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(palette.canvas),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 108.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         // Header
         item {
             Text(
                 text = "Settings",
-                fontFamily = MindyDisplayFont,
-                fontWeight = FontWeight.Bold,
-                fontSize = 26.sp,
-                color = palette.textPrimary,
+                style = TextStyle(
+                    fontFamily = MindyDisplayFont,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 24.sp,
+                    lineHeight = 28.sp,
+                    color = palette.textPrimary,
+                ),
             )
         }
 
@@ -142,7 +147,7 @@ fun SettingsScreen(
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(16.dp),
                 color = palette.surfaceCard,
                 border = BorderStroke(1.dp, palette.hairline),
             ) {
@@ -158,98 +163,119 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Surface(
-                            modifier = Modifier.size(46.dp),
+                            modifier = Modifier.size(44.dp),
                             shape = CircleShape,
-                            color = palette.ritualViolet.copy(alpha = 0.14f),
-                            border = BorderStroke(1.dp, palette.ritualViolet.copy(alpha = 0.3f)),
+                            color = palette.surfaceElevated,
+                            border = BorderStroke(1.dp, palette.hairlineStrong),
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Text(
                                     text = initials,
-                                    fontFamily = MindyDisplayFont,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 15.sp,
-                                    color = palette.ritualVioletSoft,
+                                    style = TextStyle(
+                                        fontFamily = MindyDisplayFont,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 15.sp,
+                                        lineHeight = 18.sp,
+                                        color = palette.textPrimary,
+                                    ),
                                 )
                             }
                         }
-                        Column {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
                                 text = displayName,
-                                fontFamily = MindyDisplayFont,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 16.sp,
-                                color = palette.textPrimary,
+                                style = TextStyle(
+                                    fontFamily = MindyBodyFont,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 15.sp,
+                                    lineHeight = 20.sp,
+                                    color = palette.textPrimary,
+                                ),
                             )
                             Text(
                                 text = "Local on-device profile",
-                                fontFamily = MindyBodyFont,
-                                fontSize = 12.sp,
-                                color = palette.textSecondary,
+                                style = TextStyle(
+                                    fontFamily = MindyBodyFont,
+                                    fontWeight = FontWeight.Normal,
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp,
+                                    color = palette.textSecondary,
+                                ),
                             )
                         }
                     }
                     Surface(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
+                            .height(32.dp)
+                            .clip(RoundedCornerShape(8.dp))
                             .clickable { showRenameDialog = true },
-                        shape = RoundedCornerShape(999.dp),
+                        shape = RoundedCornerShape(8.dp),
                         color = palette.surfaceElevated,
                         border = BorderStroke(1.dp, palette.hairline),
                     ) {
-                        Text(
-                            text = "Edit",
-                            fontFamily = MindyBodyFont,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 12.sp,
-                            color = palette.textPrimary,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                        )
+                        Box(
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "Edit",
+                                style = TextStyle(
+                                    fontFamily = MindyBodyFont,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 13.sp,
+                                    lineHeight = 16.sp,
+                                    color = palette.textPrimary,
+                                ),
+                            )
+                        }
                     }
                 }
             }
         }
 
-        // APPEARANCE
+        // Appearance
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionEyebrow("APPEARANCE")
+                SectionEyebrow("Appearance")
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(16.dp),
                     color = palette.surfaceCard,
                     border = BorderStroke(1.dp, palette.hairline),
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(
                             text = "Theme",
-                            fontFamily = MindyDisplayFont,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 15.sp,
-                            color = palette.textPrimary,
+                            style = TextStyle(
+                                fontFamily = MindyBodyFont,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 14.sp,
+                                lineHeight = 20.sp,
+                                color = palette.textPrimary,
+                            ),
                         )
                         Surface(
-                            shape = RoundedCornerShape(999.dp),
+                            shape = RoundedCornerShape(10.dp),
                             color = palette.surfaceElevated,
                             border = BorderStroke(1.dp, palette.hairline),
                         ) {
                             Row(
-                                modifier = Modifier.padding(3.dp),
-                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                modifier = Modifier.padding(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                ThemeIconChip(Icons.Rounded.LightMode, themeMode == MindyThemeMode.LIGHT) {
+                                ThemeIconChip(Icons.Rounded.LightMode, "Light theme", themeMode == MindyThemeMode.LIGHT) {
                                     onSelectTheme(MindyThemeMode.LIGHT)
                                 }
-                                ThemeIconChip(Icons.Rounded.AutoMode, themeMode == MindyThemeMode.SYSTEM) {
+                                ThemeIconChip(Icons.Rounded.AutoMode, "System theme", themeMode == MindyThemeMode.SYSTEM) {
                                     onSelectTheme(MindyThemeMode.SYSTEM)
                                 }
-                                ThemeIconChip(Icons.Rounded.DarkMode, themeMode == MindyThemeMode.DARK) {
+                                ThemeIconChip(Icons.Rounded.DarkMode, "Dark theme", themeMode == MindyThemeMode.DARK) {
                                     onSelectTheme(MindyThemeMode.DARK)
                                 }
                             }
@@ -259,20 +285,20 @@ fun SettingsScreen(
             }
         }
 
-        // SENSORY & CALIBRATION
+        // Sensory & calibration
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionEyebrow("SENSORY & CALIBRATION")
+                SectionEyebrow("Sensory & calibration")
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(16.dp),
                     color = palette.surfaceCard,
                     border = BorderStroke(1.dp, palette.hairline),
                 ) {
                     Column {
                         ToggleSettingsRow(
                             icon = Icons.AutoMirrored.Rounded.VolumeUp,
-                            title = "Audio Feedback",
+                            title = "Audio feedback",
                             subtitle = "Low-latency pentatonic cues",
                             checked = !isAudioMuted,
                             onCheckedChange = { onToggleAudio() },
@@ -280,7 +306,7 @@ fun SettingsScreen(
                         HorizontalDivider(color = palette.hairline, thickness = 1.dp, modifier = Modifier.padding(horizontal = 16.dp))
                         ToggleSettingsRow(
                             icon = Icons.Rounded.Vibration,
-                            title = "Haptic Feedback",
+                            title = "Haptic feedback",
                             subtitle = "Precision tactile ticks",
                             checked = isHapticsEnabled,
                             onCheckedChange = { onToggleHaptics() },
@@ -290,50 +316,63 @@ fun SettingsScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable(onClick = onOpenCalibration)
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.TouchApp,
-                                contentDescription = null,
-                                tint = palette.textSecondary,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
+                            Box(modifier = Modifier.width(24.dp), contentAlignment = Alignment.CenterStart) {
+                                Icon(
+                                    imageVector = Icons.Rounded.TouchApp,
+                                    contentDescription = null,
+                                    tint = palette.textMuted,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
-                                    text = "Touch Latency Calibration",
-                                    fontFamily = MindyDisplayFont,
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = 14.sp,
-                                    color = palette.textPrimary,
+                                    text = "Touch latency calibration",
+                                    style = TextStyle(
+                                        fontFamily = MindyBodyFont,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 14.sp,
+                                        lineHeight = 20.sp,
+                                        color = palette.textPrimary,
+                                    ),
                                 )
                                 Text(
                                     text = if (baselineLatencyMs > 0L) {
-                                        "Baseline offset: $baselineLatencyMs ms subtracted"
+                                        "Offset: $baselineLatencyMs ms subtracted"
                                     } else {
-                                        "Not calibrated yet (10s lab)"
+                                        "Not calibrated yet"
                                     },
-                                    fontFamily = MindyBodyFont,
-                                    fontSize = 12.sp,
-                                    color = palette.textSecondary,
+                                    style = TextStyle(
+                                        fontFamily = MindyMonoFont,
+                                        fontWeight = FontWeight.Normal,
+                                        fontSize = 12.sp,
+                                        lineHeight = 16.sp,
+                                        fontFeatureSettings = "tnum",
+                                        color = palette.textSecondary,
+                                    ),
                                 )
                             }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 Text(
                                     text = "Recalibrate",
-                                    fontFamily = MindyBodyFont,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 12.sp,
-                                    color = palette.speedCyan,
+                                    style = TextStyle(
+                                        fontFamily = MindyBodyFont,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 13.sp,
+                                        lineHeight = 16.sp,
+                                        color = palette.textPrimary,
+                                    ),
                                 )
                                 Icon(
                                     imageVector = Icons.Rounded.ChevronRight,
                                     contentDescription = null,
-                                    tint = palette.speedCyan,
+                                    tint = palette.textMuted,
                                     modifier = Modifier.size(16.dp),
                                 )
                             }
@@ -343,13 +382,13 @@ fun SettingsScreen(
             }
         }
 
-        // DAILY RITUAL REMINDER
+        // Daily reminder
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionEyebrow("DAILY REMINDER")
+                SectionEyebrow("Daily reminder")
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(16.dp),
                     color = palette.surfaceCard,
                     border = BorderStroke(1.dp, palette.hairline),
                 ) {
@@ -361,25 +400,34 @@ fun SettingsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.NotificationsNone,
-                                contentDescription = null,
-                                tint = palette.textSecondary,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
+                            Box(modifier = Modifier.width(24.dp), contentAlignment = Alignment.CenterStart) {
+                                Icon(
+                                    imageVector = Icons.Rounded.NotificationsNone,
+                                    contentDescription = null,
+                                    tint = palette.textMuted,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
-                                    text = "Daily Reminder",
-                                    fontFamily = MindyDisplayFont,
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = 14.sp,
-                                    color = palette.textPrimary,
+                                    text = "Daily reminder",
+                                    style = TextStyle(
+                                        fontFamily = MindyBodyFont,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 14.sp,
+                                        lineHeight = 20.sp,
+                                        color = palette.textPrimary,
+                                    ),
                                 )
                                 Text(
-                                    text = "Local notification for your daily ritual",
-                                    fontFamily = MindyBodyFont,
-                                    fontSize = 12.sp,
-                                    color = palette.textSecondary,
+                                    text = "Local notification for your circuit",
+                                    style = TextStyle(
+                                        fontFamily = MindyBodyFont,
+                                        fontWeight = FontWeight.Normal,
+                                        fontSize = 12.sp,
+                                        lineHeight = 16.sp,
+                                        color = palette.textSecondary,
+                                    ),
                                 )
                             }
                             Switch(
@@ -394,8 +442,8 @@ fun SettingsScreen(
                                     }
                                 },
                                 colors = SwitchDefaults.colors(
-                                    checkedThumbColor = Color.White,
-                                    checkedTrackColor = palette.ritualViolet,
+                                    checkedThumbColor = palette.accentOnFill,
+                                    checkedTrackColor = palette.accent,
                                     uncheckedBorderColor = palette.hairlineStrong,
                                 ),
                             )
@@ -410,35 +458,35 @@ fun SettingsScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Text(
-                                text = "Reminder Time",
-                                fontFamily = MindyDisplayFont,
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 14.sp,
-                                color = palette.textPrimary,
+                                text = "Reminder time",
+                                style = TextStyle(
+                                    fontFamily = MindyBodyFont,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 14.sp,
+                                    lineHeight = 20.sp,
+                                    color = palette.textPrimary,
+                                ),
                             )
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                Surface(
-                                    shape = RoundedCornerShape(999.dp),
-                                    color = palette.surfaceElevated,
-                                    border = BorderStroke(1.dp, palette.hairline),
-                                ) {
-                                    Text(
-                                        text = formattedTime,
-                                        fontFamily = MindyBodyFont,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 12.sp,
+                                Text(
+                                    text = formattedTime,
+                                    style = TextStyle(
+                                        fontFamily = MindyMonoFont,
+                                        fontWeight = FontWeight.Normal,
+                                        fontSize = 13.sp,
+                                        lineHeight = 16.sp,
+                                        fontFeatureSettings = "tnum",
                                         color = if (reminderEnabled) palette.textPrimary else palette.textMuted,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                                    )
-                                }
+                                    ),
+                                )
                                 Icon(
                                     imageVector = Icons.Rounded.ChevronRight,
                                     contentDescription = null,
                                     tint = palette.textMuted,
-                                    modifier = Modifier.size(18.dp),
+                                    modifier = Modifier.size(16.dp),
                                 )
                             }
                         }
@@ -447,21 +495,21 @@ fun SettingsScreen(
             }
         }
 
-        // DATA & PRIVACY
+        // Data & privacy
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionEyebrow("DATA & PRIVACY")
+                SectionEyebrow("Data & privacy")
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(16.dp),
                     color = palette.surfaceCard,
                     border = BorderStroke(1.dp, palette.hairline),
                 ) {
                     Column {
                         ActionSettingsRow(
                             icon = Icons.Rounded.Download,
-                            iconTint = palette.textSecondary,
-                            title = "Export My Data",
+                            iconTint = palette.textMuted,
+                            title = "Export my data",
                             subtitle = "Share structured JSON training archive",
                             onClick = {
                                 scope.launch {
@@ -478,10 +526,10 @@ fun SettingsScreen(
                         HorizontalDivider(color = palette.hairline, thickness = 1.dp, modifier = Modifier.padding(horizontal = 16.dp))
                         ActionSettingsRow(
                             icon = Icons.Rounded.DeleteOutline,
-                            iconTint = palette.signalCoral,
-                            title = "Reset Local Progress",
+                            iconTint = palette.negative,
+                            title = "Reset local progress",
                             subtitle = "Clear sessions, tiers & baselines",
-                            titleColor = palette.signalCoral,
+                            titleColor = palette.negative,
                             onClick = { showResetConfirm = true },
                         )
                     }
@@ -489,40 +537,48 @@ fun SettingsScreen(
             }
         }
 
-        // ABOUT MINDY
+        // About Mindy
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionEyebrow("ABOUT MINDY")
+                SectionEyebrow("About Mindy")
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(16.dp),
                     color = palette.surfaceCard,
                     border = BorderStroke(1.dp, palette.hairline),
                 ) {
                     Column {
-                        SimpleLinkRow("Scientific Paradigms & Credits", null) { showScienceDialog = true }
+                        SimpleLinkRow("Scientific paradigms & credits", null) { showScienceDialog = true }
                         HorizontalDivider(color = palette.hairline, thickness = 1.dp, modifier = Modifier.padding(horizontal = 16.dp))
-                        SimpleLinkRow("On-Device Privacy", "100% local · Zero tracking") { showPrivacyDialog = true }
+                        SimpleLinkRow("On-device privacy", "Local storage only · Zero tracking") { showPrivacyDialog = true }
                         HorizontalDivider(color = palette.hairline, thickness = 1.dp, modifier = Modifier.padding(horizontal = 16.dp))
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
                                 text = "Version",
-                                fontFamily = MindyDisplayFont,
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 14.sp,
-                                color = palette.textPrimary,
+                                style = TextStyle(
+                                    fontFamily = MindyBodyFont,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 14.sp,
+                                    lineHeight = 20.sp,
+                                    color = palette.textPrimary,
+                                ),
                             )
                             Text(
                                 text = "2.0.0",
-                                fontFamily = MindyBodyFont,
-                                fontSize = 13.sp,
-                                color = palette.textMuted,
+                                style = TextStyle(
+                                    fontFamily = MindyMonoFont,
+                                    fontWeight = FontWeight.Normal,
+                                    fontSize = 13.sp,
+                                    lineHeight = 16.sp,
+                                    fontFeatureSettings = "tnum",
+                                    color = palette.textMuted,
+                                ),
                             )
                         }
                     }
@@ -558,12 +614,27 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showResetConfirm = false },
             containerColor = palette.surfaceCard,
-            title = { Text("Reset Local Progress?", fontFamily = MindyDisplayFont, fontWeight = FontWeight.Bold, color = palette.textPrimary) },
+            title = {
+                Text(
+                    "Reset local progress?",
+                    style = TextStyle(
+                        fontFamily = MindyDisplayFont,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 18.sp,
+                        color = palette.textPrimary,
+                    ),
+                )
+            },
             text = {
                 Text(
-                    "All recorded sessions, adaptive tiers, clinical biomarkers, and rituals will be permanently deleted from this device.",
-                    fontFamily = MindyBodyFont,
-                    color = palette.textSecondary,
+                    "All recorded sessions, adaptive tiers, clinical biomarkers, and circuits will be permanently deleted from this device.",
+                    style = TextStyle(
+                        fontFamily = MindyBodyFont,
+                        fontWeight = FontWeight.Normal,
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp,
+                        color = palette.textSecondary,
+                    ),
                 )
             },
             dismissButton = {
@@ -576,7 +647,7 @@ fun SettingsScreen(
                         showResetConfirm = false
                     },
                 ) {
-                    Text("Reset", color = palette.signalCoral, fontWeight = FontWeight.SemiBold)
+                    Text("Reset", color = palette.negative, fontWeight = FontWeight.Medium)
                 }
             },
         )
@@ -586,18 +657,33 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showScienceDialog = false },
             containerColor = palette.surfaceCard,
-            title = { Text("Scientific Paradigms", fontFamily = MindyDisplayFont, fontWeight = FontWeight.Bold, color = palette.textPrimary) },
+            title = {
+                Text(
+                    "Scientific paradigms",
+                    style = TextStyle(
+                        fontFamily = MindyDisplayFont,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 18.sp,
+                        color = palette.textPrimary,
+                    ),
+                )
+            },
             text = {
                 Text(
-                    "Mindy pairs 51 unlocked cognitive exercises with adaptive 3-up/1-down staircases targeting 78–82% accuracy (Zone of Proximal Development).\n\nMeasured biomarkers include Intra-Individual Variability (IIV), cued Task-Switch Cost (ms), Stop-Signal Reaction Time (SSRT), Working Memory Span, and Metacognitive Bias Resistance.",
-                    fontFamily = MindyBodyFont,
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp,
-                    color = palette.textSecondary,
+                    "Mindy pairs 51 cognitive exercises with adaptive 3-up/1-down staircases targeting 78–82% accuracy (Zone of Proximal Development).\n\nMeasured biomarkers include Intra-Individual Variability (IIV), cued Task-Switch Cost (ms), Stop-Signal Reaction Time (SSRT), Working Memory Span, and Metacognitive Bias Resistance.",
+                    style = TextStyle(
+                        fontFamily = MindyBodyFont,
+                        fontWeight = FontWeight.Normal,
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp,
+                        color = palette.textSecondary,
+                    ),
                 )
             },
             confirmButton = {
-                TextButton(onClick = { showScienceDialog = false }) { Text("Done", color = palette.ritualVioletSoft) }
+                TextButton(onClick = { showScienceDialog = false }) {
+                    Text("Done", color = palette.accent, fontWeight = FontWeight.Medium)
+                }
             },
         )
     }
@@ -606,18 +692,33 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showPrivacyDialog = false },
             containerColor = palette.surfaceCard,
-            title = { Text("On-Device Privacy", fontFamily = MindyDisplayFont, fontWeight = FontWeight.Bold, color = palette.textPrimary) },
+            title = {
+                Text(
+                    "On-device privacy",
+                    style = TextStyle(
+                        fontFamily = MindyDisplayFont,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 18.sp,
+                        color = palette.textPrimary,
+                    ),
+                )
+            },
             text = {
                 Text(
-                    "Every session, trial latency, calibration offset, and preference is stored strictly inside local Room & DataStore storage on your device. Zero accounts, zero analytics SDKs, zero cloud sync.",
-                    fontFamily = MindyBodyFont,
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp,
-                    color = palette.textSecondary,
+                    "Every session, trial latency, calibration offset, and preference is stored strictly inside local Room & DataStore storage on your device. No accounts, no analytics SDKs, no cloud sync.",
+                    style = TextStyle(
+                        fontFamily = MindyBodyFont,
+                        fontWeight = FontWeight.Normal,
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp,
+                        color = palette.textSecondary,
+                    ),
                 )
             },
             confirmButton = {
-                TextButton(onClick = { showPrivacyDialog = false }) { Text("Got it", color = palette.ritualVioletSoft) }
+                TextButton(onClick = { showPrivacyDialog = false }) {
+                    Text("Done", color = palette.accent, fontWeight = FontWeight.Medium)
+                }
             },
         )
     }
@@ -628,11 +729,14 @@ private fun SectionEyebrow(text: String) {
     val palette = LocalMindyPalette.current
     Text(
         text = text,
-        fontFamily = MindyBodyFont,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 11.sp,
-        letterSpacing = 0.9.sp,
-        color = palette.textMuted,
+        style = TextStyle(
+            fontFamily = MindyBodyFont,
+            fontWeight = FontWeight.Medium,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            letterSpacing = 0.sp,
+            color = palette.textMuted,
+        ),
         modifier = Modifier.padding(start = 4.dp),
     )
 }
@@ -640,24 +744,28 @@ private fun SectionEyebrow(text: String) {
 @Composable
 private fun ThemeIconChip(
     icon: ImageVector,
+    contentDescription: String,
     selected: Boolean,
     onClick: () -> Unit,
 ) {
     val palette = LocalMindyPalette.current
-    Box(
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = if (selected) palette.surfaceCard else Color.Transparent,
+        border = BorderStroke(1.dp, if (selected) palette.hairlineStrong else Color.Transparent),
         modifier = Modifier
-            .size(34.dp)
-            .clip(CircleShape)
-            .background(if (selected) palette.surfaceCard else Color.Transparent)
+            .size(32.dp)
+            .clip(RoundedCornerShape(6.dp))
             .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = if (selected) palette.textPrimary else palette.textMuted,
-            modifier = Modifier.size(16.dp),
-        )
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = if (selected) palette.textPrimary else palette.textMuted,
+                modifier = Modifier.size(16.dp),
+            )
+        }
     }
 }
 
@@ -677,33 +785,42 @@ private fun ToggleSettingsRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = palette.textSecondary,
-            modifier = Modifier.size(20.dp),
-        )
-        Column(modifier = Modifier.weight(1f)) {
+        Box(modifier = Modifier.width(24.dp), contentAlignment = Alignment.CenterStart) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = palette.textMuted,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = title,
-                fontFamily = MindyDisplayFont,
-                fontWeight = FontWeight.Medium,
-                fontSize = 14.sp,
-                color = palette.textPrimary,
+                style = TextStyle(
+                    fontFamily = MindyBodyFont,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    color = palette.textPrimary,
+                ),
             )
             Text(
                 text = subtitle,
-                fontFamily = MindyBodyFont,
-                fontSize = 12.sp,
-                color = palette.textSecondary,
+                style = TextStyle(
+                    fontFamily = MindyBodyFont,
+                    fontWeight = FontWeight.Normal,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    color = palette.textSecondary,
+                ),
             )
         }
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
-                checkedTrackColor = palette.ritualViolet,
+                checkedThumbColor = palette.accentOnFill,
+                checkedTrackColor = palette.accent,
                 uncheckedBorderColor = palette.hairlineStrong,
             ),
         )
@@ -724,24 +841,33 @@ private fun ActionSettingsRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Icon(imageVector = icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(20.dp))
-        Column(modifier = Modifier.weight(1f)) {
+        Box(modifier = Modifier.width(24.dp), contentAlignment = Alignment.CenterStart) {
+            Icon(imageVector = icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(18.dp))
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = title,
-                fontFamily = MindyDisplayFont,
-                fontWeight = FontWeight.Medium,
-                fontSize = 14.sp,
-                color = titleColor,
+                style = TextStyle(
+                    fontFamily = MindyBodyFont,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    color = titleColor,
+                ),
             )
             Text(
                 text = subtitle,
-                fontFamily = MindyBodyFont,
-                fontSize = 12.sp,
-                color = palette.textSecondary,
+                style = TextStyle(
+                    fontFamily = MindyBodyFont,
+                    fontWeight = FontWeight.Normal,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    color = palette.textSecondary,
+                ),
             )
         }
         Icon(
@@ -764,24 +890,31 @@ private fun SimpleLinkRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = title,
-                fontFamily = MindyDisplayFont,
-                fontWeight = FontWeight.Medium,
-                fontSize = 14.sp,
-                color = palette.textPrimary,
+                style = TextStyle(
+                    fontFamily = MindyBodyFont,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    color = palette.textPrimary,
+                ),
             )
             if (subtitle != null) {
                 Text(
                     text = subtitle,
-                    fontFamily = MindyBodyFont,
-                    fontSize = 12.sp,
-                    color = palette.textSecondary,
+                    style = TextStyle(
+                        fontFamily = MindyBodyFont,
+                        fontWeight = FontWeight.Normal,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        color = palette.textSecondary,
+                    ),
                 )
             }
         }
@@ -809,7 +942,17 @@ private fun ReminderTimeDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = palette.surfaceCard,
-        title = { Text("Choose Reminder Time", fontFamily = MindyDisplayFont, fontWeight = FontWeight.Bold, color = palette.textPrimary) },
+        title = {
+            Text(
+                "Choose reminder time",
+                style = TextStyle(
+                    fontFamily = MindyDisplayFont,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 18.sp,
+                    color = palette.textPrimary,
+                ),
+            )
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 presets.forEach { (h, m) ->
@@ -824,22 +967,26 @@ private fun ReminderTimeDialog(
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(10.dp))
                             .clickable {
                                 selectedHour = h
                                 selectedMinute = m
                             },
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (selected) palette.ritualViolet.copy(alpha = 0.16f) else palette.surfaceElevated,
-                        border = BorderStroke(1.dp, if (selected) palette.ritualViolet else palette.hairline),
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (selected) palette.surfaceElevated else palette.surfaceCard,
+                        border = BorderStroke(1.dp, if (selected) palette.accent else palette.hairline),
                     ) {
                         Text(
                             text = label,
-                            fontFamily = MindyDisplayFont,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 14.sp,
-                            color = palette.textPrimary,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            style = TextStyle(
+                                fontFamily = MindyMonoFont,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 14.sp,
+                                lineHeight = 20.sp,
+                                fontFeatureSettings = "tnum",
+                                color = palette.textPrimary,
+                            ),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                         )
                     }
                 }
@@ -850,7 +997,7 @@ private fun ReminderTimeDialog(
         },
         confirmButton = {
             TextButton(onClick = { onConfirm(selectedHour, selectedMinute) }) {
-                Text("Save", color = palette.ritualVioletSoft, fontWeight = FontWeight.SemiBold)
+                Text("Save", color = palette.accent, fontWeight = FontWeight.Medium)
             }
         },
     )

@@ -2,10 +2,7 @@ package com.evertrail.mindy.engine.gamehost
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -36,10 +33,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -57,10 +52,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -74,6 +71,8 @@ import com.evertrail.mindy.core.designsystem.LocalMindyPalette
 import com.evertrail.mindy.core.designsystem.MindyBodyFont
 import com.evertrail.mindy.core.designsystem.MindyDisplayFont
 import com.evertrail.mindy.core.designsystem.MindyGlassButton
+import com.evertrail.mindy.core.designsystem.MindyMonoFont
+import com.evertrail.mindy.core.designsystem.MindyMotion
 import com.evertrail.mindy.core.designsystem.MindyPrimaryButton
 import com.evertrail.mindy.core.designsystem.VerticalStatDivider
 import com.evertrail.mindy.core.designsystem.accentColor
@@ -82,7 +81,10 @@ import com.evertrail.mindy.core.neuro.GameCatalog
 import com.evertrail.mindy.core.neuro.StrategyCardCatalog
 import com.evertrail.mindy.core.sensory.SensoryBridge
 import kotlinx.coroutines.delay
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 private enum class HostPhase { BRIEFING, COUNTDOWN, PLAYING, PAUSED, SUMMARY }
 
@@ -169,8 +171,9 @@ fun GameHostScreen(
             AnimatedContent(
                 targetState = contentPhase,
                 transitionSpec = {
-                    (fadeIn(tween(220)) + slideInVertically(tween(220)) { it / 32 })
-                        .togetherWith(fadeOut(tween(150)))
+                    (fadeIn(tween(MindyMotion.DurationMedium, easing = MindyMotion.Easing)) +
+                        slideInVertically(tween(MindyMotion.DurationMedium, easing = MindyMotion.Easing)) { it / 32 })
+                        .togetherWith(fadeOut(tween(MindyMotion.DurationFast, easing = MindyMotion.Easing)))
                 },
                 label = "hostPhase",
             ) { target ->
@@ -190,14 +193,12 @@ fun GameHostScreen(
                     HostPhase.COUNTDOWN -> {
                         CountdownView(
                             plugin = plugin,
-                            domainAccent = domainAccent,
                             countdown = countdown,
                         )
                     }
 
                     HostPhase.PLAYING, HostPhase.PAUSED -> {
                         Column(modifier = Modifier.fillMaxSize()) {
-                            // Full-Match Matte Gameplay Header
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -208,10 +209,10 @@ fun GameHostScreen(
                                         .fillMaxWidth()
                                         .padding(horizontal = 16.dp, vertical = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
                                     CircularGlassIconButton(
-                                        size = 38.dp,
+                                        size = 40.dp,
                                         onClick = {
                                             if (phase == HostPhase.PLAYING) {
                                                 controller.pause()
@@ -236,49 +237,56 @@ fun GameHostScreen(
                                         horizontalArrangement = Arrangement.Center,
                                     ) {
                                         Text(
-                                            text = plugin.title.uppercase(),
-                                            fontFamily = MindyDisplayFont,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 12.sp,
-                                            letterSpacing = 0.9.sp,
-                                            color = palette.textPrimary,
+                                            text = plugin.title,
+                                            style = TextStyle(
+                                                fontFamily = MindyDisplayFont,
+                                                fontWeight = FontWeight.Medium,
+                                                fontSize = 14.sp,
+                                                lineHeight = 20.sp,
+                                                color = palette.textPrimary,
+                                            ),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f, fill = false),
                                         )
                                         Spacer(Modifier.size(8.dp))
-                                        Surface(
-                                            shape = RoundedCornerShape(999.dp),
-                                            color = domainAccent.copy(alpha = 0.14f),
-                                            border = BorderStroke(1.dp, domainAccent.copy(alpha = 0.4f)),
-                                        ) {
-                                            Text(
-                                                text = "T${hudState.currentTier}",
-                                                fontFamily = MindyBodyFont,
-                                                fontWeight = FontWeight.SemiBold,
-                                                fontSize = 11.sp,
-                                                color = domainAccent,
-                                                maxLines = 1,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                            )
-                                        }
+                                        Text(
+                                            text = "T${hudState.currentTier}",
+                                            style = TextStyle(
+                                                fontFamily = MindyMonoFont,
+                                                fontWeight = FontWeight.Normal,
+                                                fontSize = 12.sp,
+                                                lineHeight = 16.sp,
+                                                fontFeatureSettings = "tnum",
+                                                color = palette.textMuted,
+                                            ),
+                                            maxLines = 1,
+                                        )
                                     }
 
                                     Column(horizontalAlignment = Alignment.End) {
                                         Text(
                                             text = hudState.progressLabel.ifBlank { "Live" },
-                                            fontFamily = MindyDisplayFont,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 12.sp,
-                                            color = palette.textPrimary,
+                                            style = TextStyle(
+                                                fontFamily = MindyMonoFont,
+                                                fontWeight = FontWeight.Medium,
+                                                fontSize = 12.sp,
+                                                lineHeight = 16.sp,
+                                                fontFeatureSettings = "tnum",
+                                                color = palette.textPrimary,
+                                            ),
                                             maxLines = 1,
                                         )
                                         Text(
                                             text = "${hudState.accuracyPercent}%",
-                                            fontFamily = MindyBodyFont,
-                                            fontWeight = FontWeight.Medium,
-                                            fontSize = 11.sp,
-                                            color = domainAccent,
+                                            style = TextStyle(
+                                                fontFamily = MindyMonoFont,
+                                                fontWeight = FontWeight.Normal,
+                                                fontSize = 12.sp,
+                                                lineHeight = 16.sp,
+                                                fontFeatureSettings = "tnum",
+                                                color = palette.textSecondary,
+                                            ),
                                             maxLines = 1,
                                         )
                                     }
@@ -286,7 +294,7 @@ fun GameHostScreen(
 
                                 val animatedProgress by animateFloatAsState(
                                     targetValue = hudState.progressFraction.coerceIn(0f, 1f),
-                                    animationSpec = tween(220, easing = FastOutSlowInEasing),
+                                    animationSpec = tween(MindyMotion.DurationMedium, easing = MindyMotion.Easing),
                                     label = "hudProgress",
                                 )
                                 Box(
@@ -299,7 +307,7 @@ fun GameHostScreen(
                                         modifier = Modifier
                                             .fillMaxWidth(animatedProgress)
                                             .height(2.dp)
-                                            .background(domainAccent),
+                                            .background(palette.accent),
                                     )
                                 }
                             }
@@ -307,13 +315,17 @@ fun GameHostScreen(
                             if (hudState.statusHint.isNotBlank()) {
                                 Text(
                                     text = hudState.statusHint,
-                                    fontFamily = MindyBodyFont,
-                                    fontSize = 12.sp,
-                                    color = palette.textSecondary,
+                                    style = TextStyle(
+                                        fontFamily = MindyBodyFont,
+                                        fontWeight = FontWeight.Normal,
+                                        fontSize = 12.sp,
+                                        lineHeight = 16.sp,
+                                        color = palette.textSecondary,
+                                    ),
                                     textAlign = TextAlign.Center,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(top = 10.dp, start = 20.dp, end = 20.dp),
+                                        .padding(top = 12.dp, start = 20.dp, end = 20.dp),
                                 )
                             }
 
@@ -357,52 +369,63 @@ fun GameHostScreen(
                 }
             }
 
-            // Clean Matte Pause Overlay
+            // Pause Overlay
             AnimatedVisibility(
                 visible = phase == HostPhase.PAUSED,
-                enter = fadeIn(tween(180)),
-                exit = fadeOut(tween(150)),
+                enter = fadeIn(tween(MindyMotion.DurationFast, easing = MindyMotion.Easing)),
+                exit = fadeOut(tween(MindyMotion.DurationFast, easing = MindyMotion.Easing)),
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(palette.canvas.copy(alpha = 0.88f)),
+                        .background(palette.canvas.copy(alpha = 0.90f)),
                     contentAlignment = Alignment.Center,
                 ) {
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 24.dp),
-                        shape = RoundedCornerShape(24.dp),
+                        shape = RoundedCornerShape(16.dp),
                         color = palette.surfaceCard,
                         border = BorderStroke(1.dp, palette.hairlineStrong),
                     ) {
                         Column(
                             modifier = Modifier.padding(24.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp),
                         ) {
-                            Text(
-                                text = "Paused",
-                                fontFamily = MindyDisplayFont,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 24.sp,
-                                color = palette.textPrimary,
-                            )
-                            Text(
-                                text = "Take a moment before continuing.",
-                                fontFamily = MindyBodyFont,
-                                fontSize = 14.sp,
-                                color = palette.textSecondary,
-                                textAlign = TextAlign.Center,
-                            )
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = "Paused",
+                                    style = TextStyle(
+                                        fontFamily = MindyDisplayFont,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 22.sp,
+                                        lineHeight = 28.sp,
+                                        color = palette.textPrimary,
+                                    ),
+                                )
+                                Text(
+                                    text = "Take a moment before continuing",
+                                    style = TextStyle(
+                                        fontFamily = MindyBodyFont,
+                                        fontWeight = FontWeight.Normal,
+                                        fontSize = 14.sp,
+                                        lineHeight = 20.sp,
+                                        color = palette.textSecondary,
+                                    ),
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
                             Row(
-                                modifier = Modifier.padding(vertical = 4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 GlowPill(
-                                    text = if (soundMuted) "Sound Off" else "Sound On",
-                                    accentColor = if (soundMuted) palette.textMuted else palette.speedCyan,
+                                    text = if (soundMuted) "Sound off" else "Sound on",
+                                    accentColor = palette.accent,
                                     selected = !soundMuted,
                                     onClick = {
                                         soundMuted = !soundMuted
@@ -410,8 +433,8 @@ fun GameHostScreen(
                                     },
                                 )
                                 GlowPill(
-                                    text = if (hapticsOn) "Haptics On" else "Haptics Off",
-                                    accentColor = if (hapticsOn) palette.ritualVioletSoft else palette.textMuted,
+                                    text = if (hapticsOn) "Haptics on" else "Haptics off",
+                                    accentColor = palette.accent,
                                     selected = hapticsOn,
                                     onClick = {
                                         hapticsOn = !hapticsOn
@@ -419,27 +442,30 @@ fun GameHostScreen(
                                     },
                                 )
                             }
-                            MindyPrimaryButton(
-                                text = "Resume",
-                                accentColor = palette.ritualViolet,
-                                icon = Icons.Rounded.PlayArrow,
-                                height = 50.dp,
+                            Column(
                                 modifier = Modifier.fillMaxWidth(),
-                                onClick = {
-                                    controller.resume()
-                                    phase = HostPhase.PLAYING
-                                },
-                            )
-                            MindyGlassButton(
-                                text = "Exit Exercise",
-                                textColor = palette.textSecondary,
-                                height = 48.dp,
-                                modifier = Modifier.fillMaxWidth(),
-                                onClick = {
-                                    controller.stop()
-                                    onBack()
-                                },
-                            )
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                MindyPrimaryButton(
+                                    text = "Resume",
+                                    accentColor = palette.accent,
+                                    icon = Icons.Rounded.PlayArrow,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onClick = {
+                                        controller.resume()
+                                        phase = HostPhase.PLAYING
+                                    },
+                                )
+                                MindyGlassButton(
+                                    text = "Exit exercise",
+                                    textColor = palette.textSecondary,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onClick = {
+                                        controller.stop()
+                                        onBack()
+                                    },
+                                )
+                            }
                         }
                     }
                 }
@@ -451,18 +477,17 @@ fun GameHostScreen(
 @Composable
 private fun CountdownView(
     plugin: BrainGamePlugin,
-    domainAccent: Color,
     countdown: Int,
 ) {
     val palette = LocalMindyPalette.current
     val ringFraction by animateFloatAsState(
-        targetValue = (countdown.coerceIn(0, 3) / 3f),
-        animationSpec = tween(durationMillis = 440, easing = FastOutSlowInEasing),
+        targetValue = countdown.coerceIn(0, 3) / 3f,
+        animationSpec = tween(MindyMotion.DurationSlow, easing = MindyMotion.Easing),
         label = "countdownRing",
     )
-    val pulseScale by animateFloatAsState(
-        targetValue = if (countdown > 0) 1f else 1.08f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+    val dialScale by animateFloatAsState(
+        targetValue = if (countdown > 0) 1f else 1.02f,
+        animationSpec = tween(MindyMotion.DurationSlow, easing = MindyMotion.Easing),
         label = "countdownScale",
     )
 
@@ -473,51 +498,83 @@ private fun CountdownView(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        CategoryBadge(label = plugin.category.displayName, accentColor = domainAccent)
-        Spacer(Modifier.height(28.dp))
+        CategoryBadge(
+            label = plugin.category.displayName,
+            accentColor = plugin.category.accentColor(palette),
+        )
+        Spacer(Modifier.height(24.dp))
         Box(
             modifier = Modifier
                 .size(168.dp)
                 .graphicsLayer {
-                    scaleX = pulseScale
-                    scaleY = pulseScale
+                    scaleX = dialScale
+                    scaleY = dialScale
                 },
             contentAlignment = Alignment.Center,
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val stroke = 4.dp.toPx()
+                val stroke = 3.dp.toPx()
+                val c = Offset(size.width / 2f, size.height / 2f)
+                val r = size.minDimension * 0.44f
                 drawCircle(
                     color = palette.surfaceCard,
-                    radius = size.minDimension * 0.44f,
+                    radius = r,
+                    center = c,
                 )
                 drawCircle(
                     color = palette.hairline,
-                    radius = size.minDimension * 0.44f,
+                    radius = r,
+                    center = c,
                     style = Stroke(stroke),
                 )
+                // 12 calibration scale ticks
+                for (i in 0 until 12) {
+                    val ang = i * (PI / 6.0)
+                    val p0 = Offset(
+                        c.x + (r * 0.86f * cos(ang)).toFloat(),
+                        c.y + (r * 0.86f * sin(ang)).toFloat(),
+                    )
+                    val p1 = Offset(
+                        c.x + (r * 0.94f * cos(ang)).toFloat(),
+                        c.y + (r * 0.94f * sin(ang)).toFloat(),
+                    )
+                    drawLine(
+                        color = palette.hairlineStrong,
+                        start = p0,
+                        end = p1,
+                        strokeWidth = 1.dp.toPx(),
+                        cap = StrokeCap.Butt,
+                    )
+                }
                 drawArc(
-                    color = domainAccent,
+                    color = palette.accent,
                     startAngle = -90f,
                     sweepAngle = ringFraction * 360f,
                     useCenter = false,
-                    style = Stroke(stroke, cap = StrokeCap.Round),
+                    style = Stroke(stroke, cap = StrokeCap.Butt),
                 )
             }
             Text(
                 text = if (countdown > 0) countdown.toString() else "GO",
-                fontFamily = MindyDisplayFont,
-                fontSize = if (countdown > 0) 56.sp else 42.sp,
-                fontWeight = FontWeight.Bold,
-                color = domainAccent,
+                style = TextStyle(
+                    fontFamily = MindyMonoFont,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = if (countdown > 0) 48.sp else 36.sp,
+                    fontFeatureSettings = "tnum",
+                    color = palette.accent,
+                ),
             )
         }
         Spacer(Modifier.height(24.dp))
         Text(
             text = plugin.title,
-            fontFamily = MindyDisplayFont,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 20.sp,
-            color = palette.textPrimary,
+            style = TextStyle(
+                fontFamily = MindyDisplayFont,
+                fontWeight = FontWeight.Medium,
+                fontSize = 18.sp,
+                lineHeight = 24.sp,
+                color = palette.textPrimary,
+            ),
             textAlign = TextAlign.Center,
         )
     }
@@ -539,7 +596,7 @@ private fun BriefingView(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 20.dp, vertical = 14.dp),
+            .padding(horizontal = 20.dp, vertical = 12.dp),
     ) {
         // Minimal Top Bar
         Row(
@@ -547,7 +604,7 @@ private fun BriefingView(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            CircularGlassIconButton(onClick = onBack, size = 38.dp) {
+            CircularGlassIconButton(onClick = onBack, size = 40.dp) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                     contentDescription = "Back",
@@ -555,20 +612,17 @@ private fun BriefingView(
                     modifier = Modifier.size(18.dp),
                 )
             }
-            Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = domainAccent.copy(alpha = 0.14f),
-                border = BorderStroke(1.dp, domainAccent.copy(alpha = 0.35f)),
-            ) {
-                Text(
-                    text = "Tier $initialTier",
-                    fontFamily = MindyBodyFont,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 12.sp,
-                    color = domainAccent,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                )
-            }
+            Text(
+                text = "Tier $initialTier",
+                style = TextStyle(
+                    fontFamily = MindyMonoFont,
+                    fontWeight = FontWeight.Normal,
+                    fontSize = 13.sp,
+                    lineHeight = 16.sp,
+                    fontFeatureSettings = "tnum",
+                    color = palette.textSecondary,
+                ),
+            )
         }
 
         Column(
@@ -577,75 +631,86 @@ private fun BriefingView(
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(18.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
 
-            // Flat Matte Icon Badge
+            // Quiet Matte Icon Tile
             Surface(
-                modifier = Modifier.size(80.dp),
-                shape = RoundedCornerShape(22.dp),
-                color = domainAccent.copy(alpha = 0.12f),
-                border = BorderStroke(1.dp, domainAccent.copy(alpha = 0.30f)),
+                modifier = Modifier.size(64.dp),
+                shape = RoundedCornerShape(16.dp),
+                color = palette.surfaceCard,
+                border = BorderStroke(1.dp, palette.hairline),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = GameIconCatalog.iconFor(plugin.id),
                         contentDescription = plugin.title,
-                        tint = domainAccent,
-                        modifier = Modifier.size(36.dp),
+                        tint = palette.textPrimary,
+                        modifier = Modifier.size(28.dp),
                     )
                 }
             }
 
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 CategoryBadge(label = plugin.category.displayName, accentColor = domainAccent)
                 Text(
                     text = plugin.title,
-                    fontFamily = MindyDisplayFont,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 28.sp,
-                    color = palette.textPrimary,
+                    style = TextStyle(
+                        fontFamily = MindyDisplayFont,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 28.sp,
+                        lineHeight = 32.sp,
+                        color = palette.textPrimary,
+                    ),
                     textAlign = TextAlign.Center,
                 )
                 Text(
                     text = spec.paradigm,
-                    fontFamily = MindyBodyFont,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 13.sp,
-                    color = domainAccent,
+                    style = TextStyle(
+                        fontFamily = MindyBodyFont,
+                        fontWeight = FontWeight.Normal,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        color = palette.textSecondary,
+                    ),
                     textAlign = TextAlign.Center,
                 )
             }
 
-            // How to Play Card
+            // How to play Card
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(16.dp),
                 color = palette.surfaceCard,
                 border = BorderStroke(1.dp, palette.hairline),
             ) {
                 Column(
-                    modifier = Modifier.padding(18.dp),
+                    modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        text = "HOW TO PLAY",
-                        fontFamily = MindyBodyFont,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 10.sp,
-                        letterSpacing = 0.9.sp,
-                        color = palette.textMuted,
+                        text = "How to play",
+                        style = TextStyle(
+                            fontFamily = MindyBodyFont,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            color = palette.textMuted,
+                        ),
                     )
                     Text(
                         text = plugin.instructionSummary,
-                        fontFamily = MindyBodyFont,
-                        fontSize = 14.sp,
-                        lineHeight = 20.sp,
-                        color = palette.textPrimary,
+                        style = TextStyle(
+                            fontFamily = MindyBodyFont,
+                            fontWeight = FontWeight.Normal,
+                            fontSize = 14.sp,
+                            lineHeight = 20.sp,
+                            color = palette.textPrimary,
+                        ),
                     )
                 }
             }
@@ -654,15 +719,17 @@ private fun BriefingView(
             if (plugin.modes.size > 1) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        text = "MODE",
-                        fontFamily = MindyBodyFont,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 10.sp,
-                        letterSpacing = 0.9.sp,
-                        color = palette.textMuted,
+                        text = "Mode",
+                        style = TextStyle(
+                            fontFamily = MindyBodyFont,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            color = palette.textMuted,
+                        ),
                         modifier = Modifier.padding(start = 4.dp),
                     )
                     plugin.modes.forEach { mode ->
@@ -670,13 +737,13 @@ private fun BriefingView(
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
+                                .clip(RoundedCornerShape(12.dp))
                                 .clickable { onModeSelected(mode.id) },
-                            shape = RoundedCornerShape(16.dp),
-                            color = if (selected) domainAccent.copy(alpha = 0.08f) else palette.surfaceCard,
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (selected) palette.surfaceElevated else palette.surfaceCard,
                             border = BorderStroke(
-                                width = if (selected) 1.5.dp else 1.dp,
-                                color = if (selected) domainAccent.copy(alpha = 0.65f) else palette.hairline,
+                                width = 1.dp,
+                                color = if (selected) palette.accent else palette.hairline,
                             ),
                         ) {
                             Row(
@@ -688,21 +755,27 @@ private fun BriefingView(
                             ) {
                                 Column(
                                     modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
                                     Text(
                                         text = mode.label,
-                                        fontFamily = MindyDisplayFont,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 15.sp,
-                                        color = if (selected) palette.textPrimary else palette.textSecondary,
+                                        style = TextStyle(
+                                            fontFamily = MindyBodyFont,
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = 15.sp,
+                                            lineHeight = 20.sp,
+                                            color = if (selected) palette.textPrimary else palette.textSecondary,
+                                        ),
                                     )
                                     Text(
                                         text = mode.description,
-                                        fontFamily = MindyBodyFont,
-                                        fontSize = 13.sp,
-                                        lineHeight = 18.sp,
-                                        color = palette.textSecondary,
+                                        style = TextStyle(
+                                            fontFamily = MindyBodyFont,
+                                            fontWeight = FontWeight.Normal,
+                                            fontSize = 13.sp,
+                                            lineHeight = 18.sp,
+                                            color = palette.textSecondary,
+                                        ),
                                     )
                                 }
                                 Box(
@@ -711,7 +784,7 @@ private fun BriefingView(
                                         .clip(CircleShape)
                                         .border(
                                             width = if (selected) 6.dp else 1.5.dp,
-                                            color = if (selected) domainAccent else palette.hairlineStrong,
+                                            color = if (selected) palette.accent else palette.hairlineStrong,
                                             shape = CircleShape,
                                         ),
                                 )
@@ -723,10 +796,10 @@ private fun BriefingView(
             Spacer(Modifier.height(12.dp))
         }
 
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(12.dp))
         MindyPrimaryButton(
-            text = "Start Session",
-            accentColor = palette.ritualViolet,
+            text = "Start session",
+            accentColor = palette.accent,
             icon = Icons.Rounded.PlayArrow,
             modifier = Modifier.fillMaxWidth(),
             onClick = onStart,
@@ -753,14 +826,14 @@ private fun SummaryView(
     val accPct = (summary.accuracy * 100f).roundToInt()
     val outcomeLabel = when {
         accPct in 78..88 -> "Inside target learning zone (78–82%)"
-        accPct > 88 -> "Strong precision — staircase adjusting up"
-        else -> "Challenge calibrated — keep building rhythm"
+        accPct > 88 -> "Above target zone — tier adjusting up"
+        else -> "Challenge calibrated — continue building rhythm"
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 20.dp, vertical = 14.dp),
+            .padding(horizontal = 20.dp, vertical = 12.dp),
     ) {
         // Minimal Top Bar
         Row(
@@ -768,7 +841,7 @@ private fun SummaryView(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            CircularGlassIconButton(onClick = onBack, size = 38.dp) {
+            CircularGlassIconButton(onClick = onBack, size = 40.dp) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                     contentDescription = "Done",
@@ -777,23 +850,25 @@ private fun SummaryView(
                 )
             }
             Text(
-                text = "Session Summary",
-                fontFamily = MindyDisplayFont,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 15.sp,
-                color = palette.textPrimary,
+                text = "Session summary",
+                style = TextStyle(
+                    fontFamily = MindyDisplayFont,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 15.sp,
+                    lineHeight = 20.sp,
+                    color = palette.textPrimary,
+                ),
             )
             CircularGlassIconButton(
                 onClick = onToggleAudio,
                 active = !isAudioMuted,
-                accentColor = palette.speedCyan,
-                size = 38.dp,
+                size = 40.dp,
             ) {
                 Icon(
                     imageVector = if (isAudioMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
                     contentDescription = "Toggle audio",
-                    tint = if (isAudioMuted) palette.textMuted else palette.textPrimary,
-                    modifier = Modifier.size(17.dp),
+                    tint = if (isAudioMuted) palette.textMuted else palette.textSecondary,
+                    modifier = Modifier.size(18.dp),
                 )
             }
         }
@@ -803,22 +878,22 @@ private fun SummaryView(
                 .fillMaxWidth()
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
-                .padding(top = 18.dp, bottom = 12.dp),
+                .padding(top = 20.dp, bottom = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Surface(
-                modifier = Modifier.size(56.dp),
-                shape = RoundedCornerShape(16.dp),
-                color = domainAccent.copy(alpha = 0.12f),
-                border = BorderStroke(1.dp, domainAccent.copy(alpha = 0.30f)),
+                modifier = Modifier.size(48.dp),
+                shape = RoundedCornerShape(12.dp),
+                color = palette.surfaceCard,
+                border = BorderStroke(1.dp, palette.hairline),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = GameIconCatalog.iconFor(plugin.id),
                         contentDescription = null,
-                        tint = domainAccent,
-                        modifier = Modifier.size(26.dp),
+                        tint = palette.textPrimary,
+                        modifier = Modifier.size(22.dp),
                     )
                 }
             }
@@ -828,23 +903,33 @@ private fun SummaryView(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     CategoryBadge(label = plugin.category.displayName, accentColor = domainAccent)
                     if (leveledUp) {
-                        CategoryBadge(
-                            label = "Tier Up T$startTier → T${summary.endTier}",
-                            accentColor = palette.flexEmerald,
+                        Text(
+                            text = "Tier up · T$startTier → T${summary.endTier}",
+                            style = TextStyle(
+                                fontFamily = MindyMonoFont,
+                                fontWeight = FontWeight.Normal,
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp,
+                                fontFeatureSettings = "tnum",
+                                color = palette.positive,
+                            ),
                         )
                     }
                 }
                 Text(
                     text = plugin.title,
-                    fontFamily = MindyDisplayFont,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 24.sp,
-                    color = palette.textPrimary,
+                    style = TextStyle(
+                        fontFamily = MindyDisplayFont,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 22.sp,
+                        lineHeight = 28.sp,
+                        color = palette.textPrimary,
+                    ),
                     textAlign = TextAlign.Center,
                 )
             }
@@ -855,16 +940,24 @@ private fun SummaryView(
             ) {
                 Text(
                     text = "$accPct%",
-                    fontFamily = MindyDisplayFont,
-                    fontSize = 48.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = domainAccent,
+                    style = TextStyle(
+                        fontFamily = MindyMonoFont,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 44.sp,
+                        lineHeight = 48.sp,
+                        fontFeatureSettings = "tnum",
+                        color = palette.textPrimary,
+                    ),
                 )
                 Text(
                     text = outcomeLabel,
-                    fontFamily = MindyBodyFont,
-                    fontSize = 13.sp,
-                    color = palette.textSecondary,
+                    style = TextStyle(
+                        fontFamily = MindyBodyFont,
+                        fontWeight = FontWeight.Normal,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        color = palette.textSecondary,
+                    ),
                     textAlign = TextAlign.Center,
                 )
             }
@@ -872,7 +965,7 @@ private fun SummaryView(
             // 3-Column Metrics Card
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(16.dp),
                 color = palette.surfaceCard,
                 border = BorderStroke(1.dp, palette.hairline),
             ) {
@@ -885,7 +978,7 @@ private fun SummaryView(
                 ) {
                     Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
                         MetricCol(
-                            label = "MEDIAN RT",
+                            label = "Median RT",
                             value = if (summary.medianRtMs > 0L) "${summary.medianRtMs} ms" else "—",
                             color = palette.textPrimary,
                         )
@@ -893,7 +986,7 @@ private fun SummaryView(
                     VerticalStatDivider()
                     Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
                         MetricCol(
-                            label = "TRIALS",
+                            label = "Trials",
                             value = "${summary.trials.size}",
                             color = palette.textPrimary,
                         )
@@ -901,9 +994,9 @@ private fun SummaryView(
                     VerticalStatDivider()
                     Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
                         MetricCol(
-                            label = "END TIER",
+                            label = "End tier",
                             value = "T${summary.endTier}",
-                            color = domainAccent,
+                            color = palette.accent,
                         )
                     }
                 }
@@ -919,24 +1012,30 @@ private fun SummaryView(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                            .padding(16.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = summary.customMetricLabel.uppercase(),
-                            fontFamily = MindyBodyFont,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 11.sp,
-                            letterSpacing = 0.8.sp,
-                            color = palette.textMuted,
+                            text = summary.customMetricLabel,
+                            style = TextStyle(
+                                fontFamily = MindyBodyFont,
+                                fontWeight = FontWeight.Normal,
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp,
+                                color = palette.textSecondary,
+                            ),
                         )
                         Text(
                             text = summary.customMetricValue,
-                            fontFamily = MindyDisplayFont,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp,
-                            color = domainAccent,
+                            style = TextStyle(
+                                fontFamily = MindyMonoFont,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 14.sp,
+                                lineHeight = 18.sp,
+                                fontFeatureSettings = "tnum",
+                                color = palette.textPrimary,
+                            ),
                         )
                     }
                 }
@@ -945,27 +1044,24 @@ private fun SummaryView(
             if (summary.biasInsights.isNotEmpty()) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(16.dp),
                     color = palette.surfaceCard,
-                    border = BorderStroke(1.dp, palette.activityOrange.copy(alpha = 0.35f)),
+                    border = BorderStroke(1.dp, palette.hairline),
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            CategoryBadge(label = "Bias Report", accentColor = palette.activityOrange)
-                            Icon(
-                                imageVector = Icons.Rounded.Psychology,
-                                contentDescription = null,
-                                tint = palette.activityOrange,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
+                        Text(
+                            text = "Bias report",
+                            style = TextStyle(
+                                fontFamily = MindyBodyFont,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp,
+                                color = palette.textMuted,
+                            ),
+                        )
                         summary.biasInsights.forEachIndexed { idx, insight ->
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Row(
@@ -975,26 +1071,36 @@ private fun SummaryView(
                                 ) {
                                     Text(
                                         text = insight.title,
-                                        fontFamily = MindyDisplayFont,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 14.sp,
-                                        color = palette.textPrimary,
+                                        style = TextStyle(
+                                            fontFamily = MindyBodyFont,
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = 14.sp,
+                                            lineHeight = 20.sp,
+                                            color = palette.textPrimary,
+                                        ),
                                         modifier = Modifier.weight(1f),
                                     )
                                     Text(
                                         text = "${insight.severityPercent}%",
-                                        fontFamily = MindyDisplayFont,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 13.sp,
-                                        color = palette.activityOrange,
+                                        style = TextStyle(
+                                            fontFamily = MindyMonoFont,
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = 13.sp,
+                                            lineHeight = 18.sp,
+                                            fontFeatureSettings = "tnum",
+                                            color = palette.accent,
+                                        ),
                                     )
                                 }
                                 Text(
                                     text = insight.detail,
-                                    fontFamily = MindyBodyFont,
-                                    fontSize = 13.sp,
-                                    lineHeight = 18.sp,
-                                    color = palette.textSecondary,
+                                    style = TextStyle(
+                                        fontFamily = MindyBodyFont,
+                                        fontWeight = FontWeight.Normal,
+                                        fontSize = 13.sp,
+                                        lineHeight = 18.sp,
+                                        color = palette.textSecondary,
+                                    ),
                                 )
                             }
                             if (idx < summary.biasInsights.lastIndex) {
@@ -1005,10 +1111,10 @@ private fun SummaryView(
                 }
             }
 
-            // Real-World Strategy Card
+            // Takeaway Strategy Card
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(16.dp),
                 color = palette.surfaceCard,
                 border = BorderStroke(1.dp, palette.hairline),
             ) {
@@ -1016,54 +1122,54 @@ private fun SummaryView(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        CategoryBadge(label = "Takeaway Strategy", accentColor = palette.ritualVioletSoft)
-                        Icon(
-                            imageVector = Icons.Rounded.Lightbulb,
-                            contentDescription = null,
-                            tint = palette.ritualVioletSoft,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
+                    Text(
+                        text = "Takeaway strategy",
+                        style = TextStyle(
+                            fontFamily = MindyBodyFont,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            color = palette.textMuted,
+                        ),
+                    )
                     Text(
                         text = strategyCard,
-                        fontFamily = MindyBodyFont,
-                        fontSize = 13.sp,
-                        lineHeight = 19.sp,
-                        color = palette.textPrimary,
+                        style = TextStyle(
+                            fontFamily = MindyBodyFont,
+                            fontWeight = FontWeight.Normal,
+                            fontSize = 13.sp,
+                            lineHeight = 19.sp,
+                            color = palette.textPrimary,
+                        ),
                     )
                 }
             }
         }
 
-        // Fixed Bottom Action Area
+        // Bottom Action Area
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (onNextInRitual != null) {
                 MindyPrimaryButton(
-                    text = ritualStepLabel ?: "Next Exercise",
-                    accentColor = palette.ritualViolet,
+                    text = ritualStepLabel ?: "Next exercise",
+                    accentColor = palette.accent,
                     icon = Icons.Rounded.PlayArrow,
                     modifier = Modifier.fillMaxWidth(),
                     onClick = onNextInRitual,
                 )
                 MindyGlassButton(
-                    text = "Replay Exercise",
+                    text = "Replay exercise",
                     modifier = Modifier.fillMaxWidth(),
                     onClick = onPlayAgain,
                 )
             } else {
                 MindyPrimaryButton(
-                    text = "Play Again",
-                    accentColor = palette.ritualViolet,
+                    text = "Play again",
+                    accentColor = palette.accent,
                     icon = Icons.Rounded.Refresh,
                     modifier = Modifier.fillMaxWidth(),
                     onClick = onPlayAgain,
@@ -1081,22 +1187,27 @@ private fun SummaryView(
 @Composable
 private fun MetricCol(label: String, value: String, color: Color) {
     val palette = LocalMindyPalette.current
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
             text = value,
-            fontFamily = MindyDisplayFont,
-            fontWeight = FontWeight.Bold,
-            fontSize = 20.sp,
-            color = color,
+            style = TextStyle(
+                fontFamily = MindyMonoFont,
+                fontWeight = FontWeight.Medium,
+                fontSize = 20.sp,
+                lineHeight = 24.sp,
+                fontFeatureSettings = "tnum",
+                color = color,
+            ),
         )
-        Spacer(Modifier.height(2.dp))
         Text(
             text = label,
-            fontFamily = MindyBodyFont,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 10.sp,
-            letterSpacing = 0.7.sp,
-            color = palette.textMuted,
+            style = TextStyle(
+                fontFamily = MindyBodyFont,
+                fontWeight = FontWeight.Normal,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                color = palette.textMuted,
+            ),
         )
     }
 }

@@ -2,7 +2,6 @@ package com.evertrail.mindy.ui
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -22,9 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -43,6 +40,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -52,6 +50,8 @@ import com.evertrail.mindy.core.designsystem.LocalMindyPalette
 import com.evertrail.mindy.core.designsystem.MindyBodyFont
 import com.evertrail.mindy.core.designsystem.MindyDisplayFont
 import com.evertrail.mindy.core.designsystem.MindyGlassButton
+import com.evertrail.mindy.core.designsystem.MindyMonoFont
+import com.evertrail.mindy.core.designsystem.MindyMotion
 import com.evertrail.mindy.core.sensory.SensoryBridge
 import kotlinx.coroutines.delay
 import kotlin.math.PI
@@ -76,7 +76,6 @@ fun LatencyCalibrationScreen(
         if (tapCount >= totalTaps) {
             val sorted = samples.sorted()
             val median = if (sorted.isEmpty()) 0L else sorted[sorted.size / 2]
-            // Use ~45% of simple reaction time as conservative touch/display floor offset
             onCalibrated((median * 0.45f).toLong().coerceIn(20L, 180L))
             return@LaunchedEffect
         }
@@ -87,8 +86,8 @@ fun LatencyCalibrationScreen(
     }
 
     val ringColor by animateColorAsState(
-        targetValue = if (isLit) palette.speedCyan else palette.hairlineStrong,
-        animationSpec = tween(110),
+        targetValue = if (isLit) palette.accent else palette.hairlineStrong,
+        animationSpec = tween(MindyMotion.DurationFast, easing = MindyMotion.Easing),
         label = "calibRingColor",
     )
 
@@ -98,7 +97,7 @@ fun LatencyCalibrationScreen(
             .background(palette.canvas)
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 14.dp),
+            .padding(horizontal = 20.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
@@ -108,34 +107,17 @@ fun LatencyCalibrationScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Surface(
-                    modifier = Modifier.size(36.dp),
-                    shape = RoundedCornerShape(10.dp),
-                    color = palette.speedCyan.copy(alpha = 0.12f),
-                    border = BorderStroke(1.dp, palette.speedCyan.copy(alpha = 0.28f)),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.TouchApp,
-                            contentDescription = null,
-                            tint = palette.speedCyan,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
-                Text(
-                    text = "Latency Lab",
+            Text(
+                text = "Latency lab",
+                style = TextStyle(
                     fontFamily = MindyDisplayFont,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.Medium,
                     fontSize = 18.sp,
+                    lineHeight = 24.sp,
                     color = palette.textPrimary,
-                )
-            }
-            CircularGlassIconButton(onClick = onCancel, size = 38.dp) {
+                ),
+            )
+            CircularGlassIconButton(onClick = onCancel, size = 40.dp) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
                     contentDescription = "Close calibration",
@@ -145,52 +127,63 @@ fun LatencyCalibrationScreen(
             }
         }
 
-        // Heading & Progress Dots
+        // Heading & Calibration Ticks
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.padding(top = 12.dp),
         ) {
             Text(
-                text = "Touch Calibration",
-                fontFamily = MindyDisplayFont,
-                fontWeight = FontWeight.Bold,
-                fontSize = 26.sp,
-                color = palette.textPrimary,
+                text = "Touch calibration",
+                style = TextStyle(
+                    fontFamily = MindyDisplayFont,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 24.sp,
+                    lineHeight = 28.sp,
+                    color = palette.textPrimary,
+                ),
                 textAlign = TextAlign.Center,
             )
             Text(
                 text = "Tap the center target the instant it lights up",
-                fontFamily = MindyBodyFont,
-                fontSize = 14.sp,
-                color = palette.textSecondary,
+                style = TextStyle(
+                    fontFamily = MindyBodyFont,
+                    fontWeight = FontWeight.Normal,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    color = palette.textSecondary,
+                ),
                 textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(4.dp))
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 repeat(totalTaps) { index ->
                     val filled = index < tapCount
                     Box(
                         modifier = Modifier
-                            .size(width = if (filled) 20.dp else 8.dp, height = 8.dp)
-                            .clip(CircleShape)
-                            .background(if (filled) palette.speedCyan else palette.surfaceElevated),
+                            .size(width = 24.dp, height = 4.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(if (filled) palette.accent else palette.surfaceElevated),
                     )
                 }
             }
             Text(
-                text = "$tapCount of $totalTaps taps recorded",
-                fontFamily = MindyBodyFont,
-                fontWeight = FontWeight.Medium,
-                fontSize = 12.sp,
-                color = palette.textMuted,
+                text = "$tapCount of $totalTaps recorded",
+                style = TextStyle(
+                    fontFamily = MindyMonoFont,
+                    fontWeight = FontWeight.Normal,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    fontFeatureSettings = "tnum",
+                    color = palette.textMuted,
+                ),
             )
         }
 
-        // Interactive Matte Target Area
+        // Instrument Reticle
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -209,13 +202,12 @@ fun LatencyCalibrationScreen(
             verticalArrangement = Arrangement.Center,
         ) {
             Box(contentAlignment = Alignment.Center) {
-                Canvas(modifier = Modifier.size(236.dp)) {
+                Canvas(modifier = Modifier.size(240.dp)) {
                     val c = Offset(size.width / 2f, size.height / 2f)
                     val outerR = size.minDimension * 0.46f
                     val midR = size.minDimension * 0.34f
                     val coreR = size.minDimension * 0.21f
 
-                    // Clean matte outer housing
                     drawCircle(
                         color = palette.surfaceCard,
                         radius = outerR,
@@ -228,40 +220,46 @@ fun LatencyCalibrationScreen(
                         style = Stroke(width = if (isLit) 2.dp.toPx() else 1.dp.toPx()),
                     )
 
-                    // 8 minimal reticle ticks
-                    for (i in 0 until 8) {
-                        val ang = i * (PI / 4.0)
+                    // 24 precision calibration ticks around perimeter (major tick every 3rd)
+                    for (i in 0 until 24) {
+                        val isMajor = i % 3 == 0
+                        val ang = i * (PI / 12.0)
+                        val innerFactor = if (isMajor) 0.85f else 0.90f
                         val p0 = Offset(
-                            c.x + (outerR * 0.87f * cos(ang)).toFloat(),
-                            c.y + (outerR * 0.87f * sin(ang)).toFloat(),
+                            c.x + (outerR * innerFactor * cos(ang)).toFloat(),
+                            c.y + (outerR * innerFactor * sin(ang)).toFloat(),
                         )
                         val p1 = Offset(
                             c.x + (outerR * 0.95f * cos(ang)).toFloat(),
                             c.y + (outerR * 0.95f * sin(ang)).toFloat(),
                         )
                         drawLine(
-                            color = if (isLit) palette.speedCyan.copy(alpha = 0.7f) else palette.hairlineStrong,
+                            color = when {
+                                isLit && isMajor -> palette.accent.copy(alpha = 0.8f)
+                                isMajor -> palette.hairlineStrong
+                                else -> palette.hairline
+                            },
                             start = p0,
                             end = p1,
-                            strokeWidth = 1.5.dp.toPx(),
-                            cap = StrokeCap.Round,
+                            strokeWidth = if (isMajor) 1.5.dp.toPx() else 1.dp.toPx(),
+                            cap = StrokeCap.Butt,
                         )
                     }
 
-                    // Dashed inner ring
+                    // Dashed inner threshold ring
                     drawCircle(
-                        color = if (isLit) palette.speedCyan.copy(alpha = 0.55f) else palette.hairline,
+                        color = if (isLit) palette.accent.copy(alpha = 0.55f) else palette.hairline,
                         radius = midR,
                         center = c,
                         style = Stroke(
-                            width = 1.5.dp.toPx(),
-                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f),
+                            width = 1.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f),
                         ),
                     )
 
                     // Matte center tap target
                     drawCircle(
-                        color = if (isLit) palette.speedCyan else palette.surfaceElevated,
+                        color = if (isLit) palette.accent else palette.surfaceElevated,
                         radius = coreR,
                         center = c,
                     )
@@ -276,91 +274,66 @@ fun LatencyCalibrationScreen(
                 }
                 Text(
                     text = if (isLit) "TAP" else "WAIT",
-                    fontFamily = MindyDisplayFont,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp,
-                    letterSpacing = 1.4.sp,
-                    color = if (isLit && palette.isDark) palette.canvas else if (isLit) palette.surfaceCard else palette.textMuted,
+                    style = TextStyle(
+                        fontFamily = MindyMonoFont,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 14.sp,
+                        lineHeight = 18.sp,
+                        color = if (isLit) palette.accentOnFill else palette.textMuted,
+                    ),
                 )
             }
 
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(24.dp))
 
             val lastSampleText = if (samples.isNotEmpty()) {
-                "Last tap: ${samples.last()} ms"
+                "Last tap · ${samples.last()} ms"
             } else {
-                "Waiting for signal..."
+                "Waiting for signal"
             }
-            Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = palette.surfaceCard,
-                border = BorderStroke(1.dp, palette.hairline),
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(if (samples.isNotEmpty()) palette.speedCyan else palette.textMuted),
-                    )
-                    Text(
-                        text = lastSampleText,
-                        fontFamily = MindyBodyFont,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 12.sp,
-                        color = if (samples.isNotEmpty()) palette.textPrimary else palette.textSecondary,
-                    )
-                }
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(if (samples.isNotEmpty()) palette.accent else palette.textMuted),
+                )
+                Text(
+                    text = lastSampleText,
+                    style = TextStyle(
+                        fontFamily = MindyMonoFont,
+                        fontWeight = FontWeight.Normal,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        fontFeatureSettings = "tnum",
+                        color = palette.textSecondary,
+                    ),
+                )
             }
         }
 
         // Bottom Info & Cancel
         Column(
             verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                color = palette.surfaceCard,
-                border = BorderStroke(1.dp, palette.hairline),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(palette.speedCyan.copy(alpha = 0.12f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.TouchApp,
-                            contentDescription = null,
-                            tint = palette.speedCyan,
-                            modifier = Modifier.size(17.dp),
-                        )
-                    }
-                    Text(
-                        text = "Subtracts device touch and display lag across all 51 exercises.",
-                        fontFamily = MindyBodyFont,
-                        fontSize = 12.sp,
-                        lineHeight = 17.sp,
-                        color = palette.textSecondary,
-                    )
-                }
-            }
+            Text(
+                text = "Subtracts device touch and display lag across all 51 exercises",
+                style = TextStyle(
+                    fontFamily = MindyBodyFont,
+                    fontWeight = FontWeight.Normal,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    color = palette.textMuted,
+                ),
+                textAlign = TextAlign.Center,
+            )
             MindyGlassButton(
-                text = "Cancel Calibration",
+                text = "Cancel calibration",
                 onClick = onCancel,
                 modifier = Modifier.fillMaxWidth(),
             )

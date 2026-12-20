@@ -7,11 +7,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,7 +25,6 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.PanTool
 import androidx.compose.material.icons.rounded.Psychology
@@ -52,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -60,6 +57,7 @@ import androidx.compose.ui.unit.sp
 import com.evertrail.mindy.core.designsystem.LocalMindyPalette
 import com.evertrail.mindy.core.designsystem.MindyBodyFont
 import com.evertrail.mindy.core.designsystem.MindyDisplayFont
+import com.evertrail.mindy.core.designsystem.MindyMonoFont
 import com.evertrail.mindy.core.designsystem.accentColor
 import com.evertrail.mindy.core.neuro.AchievementSpec
 import com.evertrail.mindy.core.neuro.CognitiveCategory
@@ -67,7 +65,6 @@ import com.evertrail.mindy.core.neuro.CognitiveProfileSummary
 import com.evertrail.mindy.core.neuro.GameCatalog
 import com.evertrail.mindy.core.neuro.GameId
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProfileScreen(
     displayName: String,
@@ -93,84 +90,95 @@ fun ProfileScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(palette.canvas),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 108.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-        // 1. Centered Minimal Identity Block
+        // 1. Identity Header
         item {
-            Column(
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(80.dp)
-                        .clickable { showRenameDialog = true },
+                Surface(
+                    modifier = Modifier.size(64.dp),
+                    shape = CircleShape,
+                    color = palette.surfaceCard,
+                    border = BorderStroke(1.dp, palette.hairlineStrong),
                 ) {
-                    Surface(
-                        modifier = Modifier.size(76.dp),
-                        shape = CircleShape,
-                        color = palette.surfaceCard,
-                        border = BorderStroke(1.dp, palette.hairlineStrong),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                text = initials,
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = initials,
+                            style = TextStyle(
                                 fontFamily = MindyDisplayFont,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 26.sp,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 20.sp,
+                                lineHeight = 24.sp,
                                 color = palette.textPrimary,
-                            )
-                        }
-                    }
-                    Surface(
-                        modifier = Modifier
-                            .size(26.dp)
-                            .align(Alignment.BottomEnd),
-                        shape = CircleShape,
-                        color = palette.surfaceElevated,
-                        border = BorderStroke(1.dp, palette.hairlineStrong),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.Edit,
-                                contentDescription = "Edit name",
-                                tint = palette.textPrimary,
-                                modifier = Modifier.size(13.dp),
-                            )
-                        }
+                            ),
+                        )
                     }
                 }
-                Text(
-                    text = displayName,
-                    fontFamily = MindyDisplayFont,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 24.sp,
-                    color = palette.textPrimary,
-                )
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = palette.surfaceCard,
-                    border = BorderStroke(1.dp, palette.hairline),
-                ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = displayName,
+                        style = TextStyle(
+                            fontFamily = MindyDisplayFont,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 22.sp,
+                            lineHeight = 26.sp,
+                            color = palette.textPrimary,
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                     Text(
                         text = profile.snapshot.rankTitle,
-                        fontFamily = MindyBodyFont,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 12.sp,
-                        color = palette.textSecondary,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp),
+                        style = TextStyle(
+                            fontFamily = MindyMonoFont,
+                            fontWeight = FontWeight.Normal,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            fontFeatureSettings = "tnum",
+                            color = palette.textSecondary,
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
+                }
+                Surface(
+                    modifier = Modifier
+                        .height(32.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { showRenameDialog = true },
+                    shape = RoundedCornerShape(8.dp),
+                    color = palette.surfaceElevated,
+                    border = BorderStroke(1.dp, palette.hairline),
+                ) {
+                    Box(
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "Edit",
+                            style = TextStyle(
+                                fontFamily = MindyBodyFont,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 13.sp,
+                                lineHeight = 16.sp,
+                                color = palette.textPrimary,
+                            ),
+                        )
+                    }
                 }
             }
         }
 
-        // 2. 3-Card Metric Strip
+        // 2. 3-Stat Strip
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 SummaryStatCard("${profile.totalSessions}", "Sessions", Modifier.weight(1f))
                 SummaryStatCard("${profile.currentStreakDays}d", "Streak", Modifier.weight(1f))
@@ -178,108 +186,123 @@ fun ProfileScreen(
             }
         }
 
-        // 3. Your Training Snapshot Card
+        // 3. Training Snapshot Card
         item {
             val nextSpec = GameCatalog.get(profile.snapshot.recommendedNextGameId)
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(16.dp),
                 color = palette.surfaceCard,
                 border = BorderStroke(1.dp, palette.hairline),
             ) {
-                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Text(
-                        text = "Your Training Snapshot",
-                        fontFamily = MindyDisplayFont,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 17.sp,
-                        color = palette.textPrimary,
+                        text = "Training snapshot",
+                        style = TextStyle(
+                            fontFamily = MindyDisplayFont,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 16.sp,
+                            lineHeight = 22.sp,
+                            color = palette.textPrimary,
+                        ),
                     )
-                    SnapshotRow(Icons.Rounded.Bolt, palette.speedCyan, "Strongest Domain", profile.snapshot.strongestSummary)
-                    SnapshotRow(Icons.AutoMirrored.Rounded.TrendingUp, palette.ritualVioletSoft, "Recent Trend", profile.snapshot.recentTrendText)
-                    SnapshotRow(Icons.Rounded.Schedule, palette.activityOrange, "Needs Baseline", profile.snapshot.needsBaselineText)
+                    SnapshotRow(Icons.Rounded.Bolt, "Strongest domain", profile.snapshot.strongestSummary)
+                    SnapshotRow(Icons.AutoMirrored.Rounded.TrendingUp, "Recent trend", profile.snapshot.recentTrendText)
+                    SnapshotRow(Icons.Rounded.Schedule, "Needs baseline", profile.snapshot.needsBaselineText)
 
                     HorizontalDivider(color = palette.hairline, thickness = 1.dp)
 
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(8.dp))
                             .clickable { onLaunchGame(nextSpec.id) }
                             .padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(
-                            text = "Recommended Next · ${nextSpec.title}",
-                            fontFamily = MindyDisplayFont,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.sp,
-                            color = palette.textPrimary,
+                            text = "Recommended next · ${nextSpec.title}",
+                            style = TextStyle(
+                                fontFamily = MindyBodyFont,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 14.sp,
+                                lineHeight = 20.sp,
+                                color = palette.textPrimary,
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
                         )
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
                             contentDescription = null,
-                            tint = palette.textPrimary,
-                            modifier = Modifier.size(16.dp),
+                            tint = palette.textSecondary,
+                            modifier = Modifier.size(18.dp),
                         )
                     }
                 }
             }
         }
 
-        // 4. Your Records Card
+        // 4. Records Card
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(16.dp),
                 color = palette.surfaceCard,
                 border = BorderStroke(1.dp, palette.hairline),
             ) {
-                Column(modifier = Modifier.padding(18.dp)) {
+                Column(modifier = Modifier.padding(20.dp)) {
                     Text(
-                        text = "Your Records",
-                        fontFamily = MindyDisplayFont,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 17.sp,
-                        color = palette.textPrimary,
-                        modifier = Modifier.padding(bottom = 12.dp),
+                        text = "Records",
+                        style = TextStyle(
+                            fontFamily = MindyDisplayFont,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 16.sp,
+                            lineHeight = 22.sp,
+                            color = palette.textPrimary,
+                        ),
+                        modifier = Modifier.padding(bottom = 8.dp),
                     )
                     RecordRow(
-                        label = "Fastest Calibrated Reaction",
+                        label = "Fastest calibrated reaction",
                         value = profile.records.fastestCalibratedRtMs?.let { "$it ms" } ?: "—",
-                        valueColor = palette.speedCyan,
+                        valueColor = palette.accent,
                     )
-                    HorizontalDivider(color = palette.hairline, thickness = 1.dp, modifier = Modifier.padding(vertical = 10.dp))
+                    HorizontalDivider(color = palette.hairline, thickness = 1.dp)
                     RecordRow(
-                        label = "Best Session Accuracy",
+                        label = "Best session accuracy",
                         value = profile.records.bestAccuracyPercent?.let { "$it%" } ?: "—",
                         valueColor = palette.textPrimary,
                     )
-                    HorizontalDivider(color = palette.hairline, thickness = 1.dp, modifier = Modifier.padding(vertical = 10.dp))
+                    HorizontalDivider(color = palette.hairline, thickness = 1.dp)
                     RecordRow(
-                        label = "Peak Adaptive Tier",
-                        value = "Tier ${profile.records.peakAdaptiveTier}",
+                        label = "Peak adaptive tier",
+                        value = "T${profile.records.peakAdaptiveTier}",
                         valueColor = palette.textPrimary,
                     )
-                    HorizontalDivider(color = palette.hairline, thickness = 1.dp, modifier = Modifier.padding(vertical = 10.dp))
+                    HorizontalDivider(color = palette.hairline, thickness = 1.dp)
                     RecordRow(
-                        label = "Longest Ritual Streak",
-                        value = "${profile.records.longestStreakDays} days",
+                        label = "Longest ritual streak",
+                        value = "${profile.records.longestStreakDays}d",
                         valueColor = palette.textPrimary,
                     )
                 }
             }
         }
 
-        // 5. Domain Performance Deep-Dive Cards
+        // 5. Domain Performance
         item {
             Text(
-                text = "Domain Performance",
-                fontFamily = MindyDisplayFont,
-                fontWeight = FontWeight.Bold,
-                fontSize = 18.sp,
-                color = palette.textPrimary,
+                text = "Domain performance",
+                style = TextStyle(
+                    fontFamily = MindyDisplayFont,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 16.sp,
+                    lineHeight = 22.sp,
+                    color = palette.textPrimary,
+                ),
             )
         }
 
@@ -299,13 +322,13 @@ fun ProfileScreen(
 
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(12.dp),
                 color = palette.surfaceCard,
                 border = BorderStroke(1.dp, palette.hairline),
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -318,71 +341,82 @@ fun ProfileScreen(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(8.dp)
+                                    .size(6.dp)
                                     .clip(CircleShape)
                                     .background(accent),
                             )
                             Text(
                                 text = cat.displayName,
-                                fontFamily = MindyDisplayFont,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp,
-                                color = palette.textPrimary,
+                                style = TextStyle(
+                                    fontFamily = MindyBodyFont,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 15.sp,
+                                    lineHeight = 20.sp,
+                                    color = palette.textPrimary,
+                                ),
                             )
                         }
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = palette.surfaceElevated,
-                            border = BorderStroke(1.dp, palette.hairline),
-                        ) {
-                            Text(
-                                text = if (m.isCalibrated) "Tier ${m.currentTier} · Calibrated" else "Tier ${m.currentTier} · Calibrating ${m.calibrationProgress}/5",
-                                fontFamily = MindyBodyFont,
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 10.sp,
-                                color = palette.textSecondary,
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                            )
-                        }
+                        Text(
+                            text = if (m.isCalibrated) "T${m.currentTier} · Calibrated" else "T${m.currentTier} · ${m.calibrationProgress}/5",
+                            style = TextStyle(
+                                fontFamily = MindyMonoFont,
+                                fontWeight = FontWeight.Normal,
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp,
+                                fontFeatureSettings = "tnum",
+                                color = palette.textMuted,
+                            ),
+                        )
                     }
 
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        StatMiniPill("${m.sessionsCount} sessions")
-                        StatMiniPill(m.avgAccuracyPercent?.let { "$it% avg acc" } ?: "Acc: —")
-                        StatMiniPill(m.avgRtMs?.let { "$it ms avg RT" } ?: "RT: —")
-                    }
+                    val accText = m.avgAccuracyPercent?.let { "$it% acc" } ?: "— acc"
+                    val rtText = m.avgRtMs?.let { "$it ms" } ?: "— ms"
+                    Text(
+                        text = "${m.sessionsCount} sessions · $accText · $rtText",
+                        style = TextStyle(
+                            fontFamily = MindyMonoFont,
+                            fontWeight = FontWeight.Normal,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            fontFeatureSettings = "tnum",
+                            color = palette.textSecondary,
+                        ),
+                    )
 
                     Text(
                         text = m.realWorldBenefit,
-                        fontFamily = MindyBodyFont,
-                        fontSize = 13.sp,
-                        lineHeight = 19.sp,
-                        color = palette.textSecondary,
+                        style = TextStyle(
+                            fontFamily = MindyBodyFont,
+                            fontWeight = FontWeight.Normal,
+                            fontSize = 13.sp,
+                            lineHeight = 20.sp,
+                            color = palette.textSecondary,
+                        ),
                     )
 
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
                             .clickable { onLaunchGame(recSpec.id) }
-                            .padding(vertical = 2.dp),
+                            .padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
                             text = "Train ${recSpec.title}",
-                            fontFamily = MindyDisplayFont,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.sp,
-                            color = accent,
+                            style = TextStyle(
+                                fontFamily = MindyBodyFont,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp,
+                                color = palette.textPrimary,
+                            ),
                         )
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
                             contentDescription = null,
-                            tint = accent,
-                            modifier = Modifier.size(14.dp),
+                            tint = palette.textSecondary,
+                            modifier = Modifier.size(16.dp),
                         )
                     }
                 }
@@ -399,17 +433,23 @@ fun ProfileScreen(
                 ) {
                     Text(
                         text = "Achievements",
-                        fontFamily = MindyDisplayFont,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp,
-                        color = palette.textPrimary,
+                        style = TextStyle(
+                            fontFamily = MindyDisplayFont,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 16.sp,
+                            lineHeight = 22.sp,
+                            color = palette.textPrimary,
+                        ),
                     )
                     Text(
                         text = "View all",
-                        fontFamily = MindyBodyFont,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 13.sp,
-                        color = palette.textSecondary,
+                        style = TextStyle(
+                            fontFamily = MindyBodyFont,
+                            fontWeight = FontWeight.Normal,
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp,
+                            color = palette.textSecondary,
+                        ),
                         modifier = Modifier.clickable { showAllAchievements = true },
                     )
                 }
@@ -423,34 +463,36 @@ fun ProfileScreen(
                     achievements.take(5).forEach { badge ->
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.width(68.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.width(64.dp),
                         ) {
-                            val badgeColor = achievementColor(badge.id, palette)
                             Surface(
-                                modifier = Modifier.size(56.dp),
+                                modifier = Modifier.size(48.dp),
                                 shape = CircleShape,
-                                color = if (badge.unlocked) badgeColor.copy(alpha = 0.14f) else palette.surfaceCard,
+                                color = palette.surfaceCard,
                                 border = BorderStroke(
                                     1.dp,
-                                    if (badge.unlocked) badgeColor.copy(alpha = 0.5f) else palette.hairline,
+                                    if (badge.unlocked) palette.accent else palette.hairline,
                                 ),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = achievementIcon(badge.id),
                                         contentDescription = badge.title,
-                                        tint = if (badge.unlocked) badgeColor else palette.textMuted,
-                                        modifier = Modifier.size(24.dp),
+                                        tint = if (badge.unlocked) palette.accent else palette.textMuted,
+                                        modifier = Modifier.size(20.dp),
                                     )
                                 }
                             }
                             Text(
                                 text = badge.title,
-                                fontFamily = MindyBodyFont,
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 10.sp,
-                                color = if (badge.unlocked) palette.textPrimary else palette.textMuted,
+                                style = TextStyle(
+                                    fontFamily = MindyBodyFont,
+                                    fontWeight = FontWeight.Normal,
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp,
+                                    color = if (badge.unlocked) palette.textPrimary else palette.textMuted,
+                                ),
                                 textAlign = TextAlign.Center,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -480,38 +522,48 @@ fun ProfileScreen(
             title = {
                 Text(
                     "Achievements (${achievements.count { it.unlocked }}/${achievements.size})",
-                    fontFamily = MindyDisplayFont,
-                    fontWeight = FontWeight.Bold,
-                    color = palette.textPrimary,
+                    style = TextStyle(
+                        fontFamily = MindyDisplayFont,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 18.sp,
+                        fontFeatureSettings = "tnum",
+                        color = palette.textPrimary,
+                    ),
                 )
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     achievements.forEach { badge ->
-                        val color = achievementColor(badge.id, palette)
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             Icon(
                                 imageVector = if (badge.unlocked) Icons.Rounded.CheckCircle else achievementIcon(badge.id),
                                 contentDescription = null,
-                                tint = if (badge.unlocked) color else palette.textMuted,
-                                modifier = Modifier.size(20.dp),
+                                tint = if (badge.unlocked) palette.accent else palette.textMuted,
+                                modifier = Modifier.size(18.dp),
                             )
                             Column {
                                 Text(
                                     text = badge.title,
-                                    fontFamily = MindyDisplayFont,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 13.sp,
-                                    color = if (badge.unlocked) palette.textPrimary else palette.textSecondary,
+                                    style = TextStyle(
+                                        fontFamily = MindyBodyFont,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 14.sp,
+                                        lineHeight = 18.sp,
+                                        color = if (badge.unlocked) palette.textPrimary else palette.textSecondary,
+                                    ),
                                 )
                                 Text(
                                     text = badge.description,
-                                    fontFamily = MindyBodyFont,
-                                    fontSize = 11.sp,
-                                    color = palette.textMuted,
+                                    style = TextStyle(
+                                        fontFamily = MindyBodyFont,
+                                        fontWeight = FontWeight.Normal,
+                                        fontSize = 12.sp,
+                                        lineHeight = 16.sp,
+                                        color = palette.textMuted,
+                                    ),
                                 )
                             }
                         }
@@ -520,7 +572,7 @@ fun ProfileScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showAllAchievements = false }) {
-                    Text("Close", color = palette.ritualVioletSoft)
+                    Text("Close", color = palette.accent, fontWeight = FontWeight.Medium)
                 }
             },
         )
@@ -532,60 +584,83 @@ private fun SummaryStatCard(value: String, label: String, modifier: Modifier = M
     val palette = LocalMindyPalette.current
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(12.dp),
         color = palette.surfaceCard,
         border = BorderStroke(1.dp, palette.hairline),
     ) {
         Column(
-            modifier = Modifier.padding(vertical = 14.dp, horizontal = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier.padding(16.dp),
+            horizontalAlignment = Alignment.Start,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
                 text = value,
-                fontFamily = MindyDisplayFont,
-                fontWeight = FontWeight.Bold,
-                fontSize = 20.sp,
-                color = palette.textPrimary,
+                style = TextStyle(
+                    fontFamily = MindyMonoFont,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 24.sp,
+                    lineHeight = 28.sp,
+                    fontFeatureSettings = "tnum",
+                    color = palette.textPrimary,
+                ),
+                maxLines = 1,
             )
             Text(
                 text = label,
-                fontFamily = MindyBodyFont,
-                fontSize = 11.sp,
-                color = palette.textMuted,
+                style = TextStyle(
+                    fontFamily = MindyBodyFont,
+                    fontWeight = FontWeight.Normal,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    color = palette.textMuted,
+                ),
+                maxLines = 1,
             )
         }
     }
 }
 
 @Composable
-private fun SnapshotRow(icon: ImageVector, tint: Color, label: String, value: String) {
+private fun SnapshotRow(icon: ImageVector, label: String, value: String) {
     val palette = LocalMindyPalette.current
     Row(
         verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = tint,
+        Box(
             modifier = Modifier
-                .padding(top = 2.dp)
-                .size(16.dp),
-        )
+                .width(24.dp)
+                .padding(top = 2.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = palette.textMuted,
+                modifier = Modifier.size(18.dp),
+            )
+        }
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = label,
-                fontFamily = MindyBodyFont,
-                fontSize = 11.sp,
-                color = palette.textMuted,
+                style = TextStyle(
+                    fontFamily = MindyBodyFont,
+                    fontWeight = FontWeight.Normal,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    color = palette.textMuted,
+                ),
             )
             Text(
                 text = value,
-                fontFamily = MindyBodyFont,
-                fontWeight = FontWeight.Medium,
-                fontSize = 13.sp,
-                color = palette.textPrimary,
+                style = TextStyle(
+                    fontFamily = MindyBodyFont,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    fontFeatureSettings = "tnum",
+                    color = palette.textPrimary,
+                ),
             )
         }
     }
@@ -595,41 +670,32 @@ private fun SnapshotRow(icon: ImageVector, tint: Color, label: String, value: St
 private fun RecordRow(label: String, value: String, valueColor: Color) {
     val palette = LocalMindyPalette.current
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 12.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = label,
-            fontFamily = MindyBodyFont,
-            fontSize = 13.sp,
-            color = palette.textSecondary,
+            style = TextStyle(
+                fontFamily = MindyBodyFont,
+                fontWeight = FontWeight.Normal,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                color = palette.textSecondary,
+            ),
         )
         Text(
             text = value,
-            fontFamily = MindyDisplayFont,
-            fontWeight = FontWeight.Bold,
-            fontSize = 14.sp,
-            color = valueColor,
-        )
-    }
-}
-
-@Composable
-private fun StatMiniPill(text: String) {
-    val palette = LocalMindyPalette.current
-    Surface(
-        shape = RoundedCornerShape(999.dp),
-        color = palette.surfaceElevated,
-        border = BorderStroke(1.dp, palette.hairline),
-    ) {
-        Text(
-            text = text,
-            fontFamily = MindyBodyFont,
-            fontWeight = FontWeight.Medium,
-            fontSize = 11.sp,
-            color = palette.textPrimary,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            style = TextStyle(
+                fontFamily = MindyMonoFont,
+                fontWeight = FontWeight.Medium,
+                fontSize = 14.sp,
+                lineHeight = 18.sp,
+                fontFeatureSettings = "tnum",
+                color = valueColor,
+            ),
         )
     }
 }
@@ -647,10 +713,13 @@ internal fun RenameProfileDialog(
         containerColor = palette.surfaceCard,
         title = {
             Text(
-                text = "Edit Profile Name",
-                fontFamily = MindyDisplayFont,
-                fontWeight = FontWeight.Bold,
-                color = palette.textPrimary,
+                text = "Edit profile name",
+                style = TextStyle(
+                    fontFamily = MindyDisplayFont,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 18.sp,
+                    color = palette.textPrimary,
+                ),
             )
         },
         text = {
@@ -658,7 +727,7 @@ internal fun RenameProfileDialog(
                 value = draft,
                 onValueChange = { if (it.length <= 24) draft = it },
                 singleLine = true,
-                label = { Text("Display Name") },
+                label = { Text("Display name") },
             )
         },
         dismissButton = {
@@ -668,7 +737,7 @@ internal fun RenameProfileDialog(
         },
         confirmButton = {
             TextButton(onClick = { onSave(draft) }) {
-                Text("Save", color = palette.ritualVioletSoft, fontWeight = FontWeight.SemiBold)
+                Text("Save", color = palette.accent, fontWeight = FontWeight.Medium)
             }
         },
     )
@@ -681,13 +750,4 @@ private fun achievementIcon(id: String): ImageVector = when (id) {
     "switch_agile" -> Icons.Rounded.SwapHoriz
     "memory_thread_keeper" -> Icons.Rounded.Psychology
     else -> Icons.Rounded.CheckCircle
-}
-
-private fun achievementColor(id: String, palette: com.evertrail.mindy.core.designsystem.MindyPalette): Color = when (id) {
-    "seven_day_ritual" -> palette.activityOrange
-    "baseline_set" -> palette.speedCyan
-    "impulse_brake" -> palette.signalCoral
-    "switch_agile" -> palette.flexEmerald
-    "memory_thread_keeper" -> palette.memoryViolet
-    else -> palette.ritualVioletSoft
 }
