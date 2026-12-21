@@ -38,6 +38,7 @@ import com.evertrail.mindy.engine.gamehost.GameSummary
 import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -45,6 +46,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.util.Locale
 import javax.inject.Inject
 import kotlin.math.roundToInt
 import kotlin.random.Random
@@ -67,9 +69,14 @@ private class MultiMatchController(
     private val totalBoards = 6
     private var currentBoard = 0
     private var boardStartMs = 0L
+    private var pauseStartMs = 0L
+    private var pausedAccumMs = 0L
+    private var isPaused = false
+    private var finished = false
+    private var job: Job? = null
     private val trials = mutableListOf<TrialEvent>()
 
-    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier))
+    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier, currentSkillLevel = staircase.skillLevel))
     override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
 
     private val _summary = MutableStateFlow<GameSummary?>(null)
@@ -79,13 +86,42 @@ private class MultiMatchController(
 
     override fun start() {
         currentBoard = 0
+        isPaused = false
+        finished = false
+        pauseStartMs = 0L
+        pausedAccumMs = 0L
         trials.clear()
         nextBoard()
     }
 
-    override fun pause() {}
-    override fun resume() { boardStartMs = System.currentTimeMillis() }
-    override fun stop() { scope.cancel() }
+    override fun pause() {
+        if (isPaused || finished) return
+        isPaused = true
+        pauseStartMs = System.currentTimeMillis()
+        job?.cancel()
+    }
+
+    override fun resume() {
+        if (!isPaused || finished) return
+        isPaused = false
+        val delta = if (pauseStartMs > 0L) (System.currentTimeMillis() - pauseStartMs).coerceAtLeast(0L) else 0L
+        pauseStartMs = 0L
+        when {
+            uiState.value.lastValid == true -> nextBoard()
+            uiState.value.lastValid == false -> {
+                uiState.value = uiState.value.copy(selected = emptySet(), lastValid = null, locked = false)
+                boardStartMs = System.currentTimeMillis()
+                pausedAccumMs = 0L
+            }
+            else -> pausedAccumMs += delta
+        }
+    }
+
+    override fun stop() {
+        finished = true
+        job?.cancel()
+        scope.cancel()
+    }
 
     private fun isValidAttribute(a: Int, b: Int, c: Int): Boolean =
         (a == b && b == c) || (a != b && b != c && a != c)
@@ -108,9 +144,16 @@ private class MultiMatchController(
             count = if (twoAttrOnly) 0 else Random.nextInt(3),
         )
         // Deterministically plant at least 1 guaranteed valid triad!
+        // At skill >= 5.0, prefer harder triads where 2 or 3 traits vary simultaneously.
         val c1 = randomCard()
         var c2 = randomCard()
-        while (c2 == c1) c2 = randomCard()
+        var pickTries = 0
+        while (c2 == c1 || (!twoAttrOnly && skill >= 5.0f && pickTries < 20 &&
+                ((if (c1.shape != c2.shape) 1 else 0) + (if (c1.color != c2.color) 1 else 0) + (if (c1.count != c2.count) 1 else 0)) < 2)
+        ) {
+            c2 = randomCard()
+            pickTries++
+        }
         val c3 = SetCard(
             shape = thirdFor(c1.shape, c2.shape),
             color = thirdFor(c1.color, c2.color),
@@ -126,11 +169,13 @@ private class MultiMatchController(
     }
 
     private fun nextBoard() {
+        if (isPaused || finished) return
         if (currentBoard >= totalBoards) {
             finishSession()
             return
         }
         currentBoard++
+        pausedAccumMs = 0L
         boardStartMs = System.currentTimeMillis()
         uiState.value = MultiMatchUiState(cards = generateBoard())
         updateHud("Pick 3 cards: each trait ALL SAME or ALL DIFFERENT")
@@ -138,33 +183,41 @@ private class MultiMatchController(
 
     fun toggleCard(index: Int) {
         val state = uiState.value
-        if (state.locked) return
+        if (state.locked || isPaused || finished) return
         val nextSel = if (index in state.selected) state.selected - index else state.selected + index
-        sensory.haptics.rhythmPulse()
         uiState.value = state.copy(selected = nextSel)
 
         if (nextSel.size == 3) {
             val picked = nextSel.map { state.cards[it] }
             val valid = isValidSet(picked[0], picked[1], picked[2])
-            val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - boardStartMs, baselineLatencyMs)
+            val rawRt = (System.currentTimeMillis() - boardStartMs - pausedAccumMs).coerceAtLeast(150L)
+            val rt = sensory.calibrator.normalizeReactionTime(rawRt, baselineLatencyMs)
             if (valid) sensory.onHit() else sensory.onError()
+            val preTier = staircase.currentTier
             val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 11000L, floorMs = 3400L, halfLifeLevels = 5.5f)
-            staircase.recordTrial(valid, reactionTimeMs = rt, targetRtMs = targetRt, weight = 1.4f)
-            trials.add(TrialEvent(isCorrect = valid, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
-            uiState.value = state.copy(selected = nextSel, lastValid = valid, locked = valid)
+            staircase.recordTrial(valid, reactionTimeMs = rt, targetRtMs = targetRt, weight = 1.8f)
+            trials.add(TrialEvent(isCorrect = valid, reactionTimeMs = rt, difficultyTier = preTier))
+            uiState.value = state.copy(selected = nextSel, lastValid = valid, locked = true)
+            job?.cancel()
             if (valid) {
                 updateHud("Valid triad found!")
-                scope.launch {
+                job = scope.launch {
                     delay(750L)
+                    if (isPaused || finished) return@launch
                     nextBoard()
                 }
             } else {
                 updateHud("Not a valid triad — check shape, color & count")
-                scope.launch {
+                job = scope.launch {
                     delay(480L)
-                    uiState.value = uiState.value.copy(selected = emptySet(), lastValid = null)
+                    if (isPaused || finished) return@launch
+                    boardStartMs = System.currentTimeMillis()
+                    pausedAccumMs = 0L
+                    uiState.value = uiState.value.copy(selected = emptySet(), lastValid = null, locked = false)
                 }
             }
+        } else {
+            sensory.haptics.rhythmPulse()
         }
     }
 
@@ -173,18 +226,21 @@ private class MultiMatchController(
             progressLabel = "Board $currentBoard / $totalBoards",
             progressFraction = (currentBoard - 1).coerceAtLeast(0).toFloat() / totalBoards.toFloat(),
             currentTier = staircase.currentTier,
-            accuracyPercent = (staircase.overallAccuracy * 100f).roundToInt(),
+            currentSkillLevel = staircase.skillLevel,
+            accuracyPercent = staircase.displayAccuracyPercent,
             statusHint = hint,
         )
     }
 
     private fun finishSession() {
+        finished = true
         _summary.value = GameSummary(
             gameId = GameId.MULTI_MATCH,
-            modeLabel = "Set-Style Triads",
+            modeLabel = "Multi-Attribute Triads",
             accuracy = staircase.overallAccuracy,
             medianRtMs = TelemetryCalculator.medianReactionTimeMs(trials),
             endTier = staircase.currentTier,
+            endSkillLevel = staircase.skillLevel,
             trials = trials.toList(),
             customMetricLabel = "Triads Discovered",
             customMetricValue = "$totalBoards boards",
@@ -203,6 +259,8 @@ class MultiMatchPlugin @Inject constructor() : BrainGamePlugin {
         GameModeOption("triad", "Multi-Attribute Triads", "Guaranteed solvable 6→12-card relational boards."),
     )
 
+    override val defaultWarmupTrials: Int get() = 1
+
     override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
         val cards = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(2.8f, 7.2f), intArrayOf(6, 9, 12))
         val traits = if (skillLevel < 2.2f) "2 traits" else "3 traits"
@@ -210,7 +268,7 @@ class MultiMatchPlugin @Inject constructor() : BrainGamePlugin {
         return listOf(
             ParameterStat("Board", "$cards cards"),
             ParameterStat("Complexity", traits),
-            ParameterStat("Target pace", "${"%.1f".format(paceSec)}s"),
+            ParameterStat("Target pace", "${String.format(Locale.US, "%.1f", paceSec)}s"),
         )
     }
 

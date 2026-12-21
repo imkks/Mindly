@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,6 +41,7 @@ import com.evertrail.mindy.engine.gamehost.GameSummary
 import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -54,6 +57,7 @@ private data class ClueCard(val text: String, val likelihoods: List<Float>)
 
 private data class PriorShiftUiState(
     val probabilities: List<Float> = listOf(0.25f, 0.25f, 0.25f, 0.25f),
+    val hidePosteriors: Boolean = false,
     val revealedClues: List<String> = emptyList(),
     val cluesRemaining: Int = 4,
     val selectedNode: Int? = null,
@@ -72,12 +76,17 @@ private class PriorShiftController(
     private var currentCase = 0
     private var trueNode = 0
     private var caseStartMs = 0L
+    private var pauseStartMs = 0L
+    private var pausedAccumMs = 0L
+    private var isPaused = false
+    private var finished = false
+    private var job: Job? = null
     private var pendingClues = ArrayDeque<ClueCard>()
     private var probs = DoubleArray(4) { 0.25 }
     private val trials = mutableListOf<TrialEvent>()
     private var lockedOut = false
 
-    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier))
+    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier, currentSkillLevel = staircase.skillLevel))
     override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
 
     private val _summary = MutableStateFlow<GameSummary?>(null)
@@ -87,15 +96,41 @@ private class PriorShiftController(
 
     override fun start() {
         currentCase = 0
+        isPaused = false
+        finished = false
+        pauseStartMs = 0L
+        pausedAccumMs = 0L
         trials.clear()
         nextCase()
     }
 
-    override fun pause() {}
-    override fun resume() { caseStartMs = System.currentTimeMillis() }
-    override fun stop() { scope.cancel() }
+    override fun pause() {
+        if (isPaused || finished) return
+        isPaused = true
+        pauseStartMs = System.currentTimeMillis()
+        job?.cancel()
+    }
+
+    override fun resume() {
+        if (!isPaused || finished) return
+        isPaused = false
+        val delta = if (pauseStartMs > 0L) (System.currentTimeMillis() - pauseStartMs).coerceAtLeast(0L) else 0L
+        pauseStartMs = 0L
+        if (lockedOut) {
+            nextCase()
+        } else {
+            pausedAccumMs += delta
+        }
+    }
+
+    override fun stop() {
+        finished = true
+        job?.cancel()
+        scope.cancel()
+    }
 
     private fun nextCase() {
+        if (isPaused || finished) return
         if (currentCase >= totalCases) {
             finishSession()
             return
@@ -107,7 +142,8 @@ private class PriorShiftController(
         pendingClues.clear()
 
         val skill = staircase.effectiveSkillLevel
-        val rel = DifficultyCurves.asymptoticApproach(skill, start = 0.90f, ceiling = 0.62f, halfLifeLevels = 5.5f)
+        val rel = DifficultyCurves.asymptoticApproach(skill, start = 0.90f, ceiling = 0.66f, halfLifeLevels = 5.5f)
+        val hidePosteriors = skill >= 3.5f
         val relPct = (rel * 100f).roundToInt()
         val inv = (1f - rel).coerceAtLeast(0.08f)
         val others = (0..3).filter { it != trueNode }.shuffled()
@@ -153,17 +189,19 @@ private class PriorShiftController(
         }.shuffled()
 
         generated.forEach { pendingClues.addLast(it) }
+        pausedAccumMs = 0L
         caseStartMs = System.currentTimeMillis()
         uiState.value = PriorShiftUiState(
             probabilities = probs.map { it.toFloat() },
+            hidePosteriors = hidePosteriors,
             revealedClues = emptyList(),
             cluesRemaining = pendingClues.size,
         )
-        updateHud("Draw clues to shift probabilities, then lock in!")
+        updateHud(if (hidePosteriors) "Estimate posteriors mentally from clues!" else "Draw clues to shift probabilities, then lock in!")
     }
 
     fun drawClue() {
-        if (lockedOut || pendingClues.isEmpty()) return
+        if (lockedOut || isPaused || finished || pendingClues.isEmpty()) return
         val clue = pendingClues.removeFirst()
         sensory.haptics.rhythmPulse()
         for (i in 0..3) {
@@ -177,19 +215,21 @@ private class PriorShiftController(
             revealedClues = uiState.value.revealedClues + clue.text,
             cluesRemaining = pendingClues.size,
         )
-        updateHud("Odds updated — draw another clue or tap a node")
+        updateHud("Signal received — draw another clue or tap a node")
     }
 
     fun lockGuess(nodeIndex: Int) {
-        if (lockedOut) return
+        if (lockedOut || isPaused || finished) return
         lockedOut = true
-        val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - caseStartMs, baselineLatencyMs)
+        val rawRt = (System.currentTimeMillis() - caseStartMs - pausedAccumMs).coerceAtLeast(150L)
+        val rt = sensory.calibrator.normalizeReactionTime(rawRt, baselineLatencyMs)
         val correct = nodeIndex == trueNode
         if (correct) sensory.onHit() else sensory.onError()
 
+        val preTier = staircase.currentTier
         val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 11000L, floorMs = 3600L, halfLifeLevels = 5.5f)
-        staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt, weight = 1.4f)
-        trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
+        staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt, weight = 1.7f)
+        trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, difficultyTier = preTier))
 
         uiState.value = uiState.value.copy(
             selectedNode = nodeIndex,
@@ -198,8 +238,10 @@ private class PriorShiftController(
         )
         updateHud(uiState.value.feedbackText)
 
-        scope.launch {
+        job?.cancel()
+        job = scope.launch {
             delay(1150L)
+            if (isPaused || finished) return@launch
             nextCase()
         }
     }
@@ -209,18 +251,21 @@ private class PriorShiftController(
             progressLabel = "Case $currentCase / $totalCases",
             progressFraction = (currentCase - 1).coerceAtLeast(0).toFloat() / totalCases.toFloat(),
             currentTier = staircase.currentTier,
-            accuracyPercent = (staircase.overallAccuracy * 100f).roundToInt(),
+            currentSkillLevel = staircase.skillLevel,
+            accuracyPercent = staircase.displayAccuracyPercent,
             statusHint = hint,
         )
     }
 
     private fun finishSession() {
+        finished = true
         _summary.value = GameSummary(
             gameId = GameId.PRIOR_SHIFT,
-            modeLabel = "Bayesian Cases",
+            modeLabel = "Bayesian Deduction",
             accuracy = staircase.overallAccuracy,
             medianRtMs = TelemetryCalculator.medianReactionTimeMs(trials),
             endTier = staircase.currentTier,
+            endSkillLevel = staircase.skillLevel,
             trials = trials.toList(),
             customMetricLabel = "Cases Solved",
             customMetricValue = "${trials.count { it.isCorrect }} / $totalCases",
@@ -239,12 +284,16 @@ class PriorShiftPlugin @Inject constructor() : BrainGamePlugin {
         GameModeOption("bayesian", "Bayesian Deduction", "Live probability bars with noisy witness/sensor signals."),
     )
 
+    override val defaultWarmupTrials: Int get() = 1
+
     override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
-        val relPct = (DifficultyCurves.asymptoticApproach(skillLevel, 0.90f, 0.62f, 5.5f) * 100f).roundToInt()
+        val relPct = (DifficultyCurves.asymptoticApproach(skillLevel, 0.90f, 0.66f, 5.5f) * 100f).roundToInt()
         val decoys = if (skillLevel >= 4.5f) "1 false lead" else "None"
+        val bars = if (skillLevel >= 3.5f) "Hidden" else "Live"
         return listOf(
             ParameterStat("Signal clarity", "$relPct%"),
             ParameterStat("Noisy relays", decoys),
+            ParameterStat("Odds meter", bars),
         )
     }
 
@@ -311,19 +360,20 @@ class PriorShiftPlugin @Inject constructor() : BrainGamePlugin {
                                 .padding(horizontal = 14.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
+                            val showBar = !state.hidePosteriors || state.revealedAnswer != null
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Text(name, fontWeight = FontWeight.Bold, color = MindyColors.TextPrimary)
                                 Text(
-                                    "${(prob * 100f).roundToInt()}%",
+                                    if (showBar) "${(prob * 100f).roundToInt()}%" else "—%",
                                     fontWeight = FontWeight.SemiBold,
                                     color = if (isAnswer) MindyColors.LogicEmerald else MindyColors.TextSecondary,
                                 )
                             }
                             BiomarkerSparkBar(
-                                fraction = prob,
+                                fraction = if (showBar) prob else 0.25f,
                                 accentColor = if (isWrongPick) MindyColors.SignalCoral else MindyColors.LogicEmerald,
                                 height = 8.dp,
                             )
@@ -340,7 +390,10 @@ class PriorShiftPlugin @Inject constructor() : BrainGamePlugin {
                 cornerRadius = 22.dp,
             ) {
                 Column(
-                    modifier = Modifier.padding(14.dp),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text("EVIDENCE LOG", style = MaterialTheme.typography.labelSmall, color = MindyColors.TextMuted)

@@ -74,9 +74,12 @@ private class PhaseShiftController(
     private var stepInRun = 0
     private var topArenaActive = true
     private var trialStartMs = 0L
+    private var repeatAnchorIndices: Set<Int> = emptySet()
+    private var paused = false
+    private var finished = false
     private val trials = mutableListOf<TrialEvent>()
 
-    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier))
+    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier, currentSkillLevel = staircase.skillLevel))
     override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
 
     private val _summary = MutableStateFlow<GameSummary?>(null)
@@ -87,16 +90,27 @@ private class PhaseShiftController(
     private var currentTrial = 0
     override fun start() {
         currentTrial = 0
-        runLen = DifficultyCurves.bandedInt(staircase.skillLevel, floatArrayOf(2.8f, 6.8f), intArrayOf(3, 2, 1))
+        runLen = DifficultyCurves.bandedInt(staircase.effectiveSkillLevel, floatArrayOf(2.8f, 6.8f), intArrayOf(3, 2, 1))
         stepInRun = 0
         topArenaActive = true
+        paused = false
+        finished = false
+        // Guarantee at least 5 repeat probes even at runLen=1 so Proactive Switch Cost never starves
+        repeatAnchorIndices = (2..totalTrials).shuffled().take(5).toSet()
         trials.clear()
         nextTrial()
     }
 
-    override fun pause() {}
-    override fun resume() { trialStartMs = System.currentTimeMillis() }
-    override fun stop() { scope.cancel() }
+    override fun pause() { paused = true }
+    override fun resume() {
+        if (finished) return
+        paused = false
+        trialStartMs = System.currentTimeMillis()
+    }
+    override fun stop() {
+        finished = true
+        scope.cancel()
+    }
 
     private fun nextTrial() {
         if (currentTrial >= totalTrials) {
@@ -105,10 +119,16 @@ private class PhaseShiftController(
         }
         val skill = staircase.effectiveSkillLevel
         val activeRunLen = DifficultyCurves.bandedInt(skill, floatArrayOf(2.8f, 6.8f), intArrayOf(3, 2, 1))
-        if (currentTrial > 0 && stepInRun >= runLen) {
+        val nextNum = currentTrial + 1
+        val forceRepeat = runLen == 1 && nextNum in repeatAnchorIndices
+        val isSwitch: Boolean
+        if (currentTrial > 0 && stepInRun >= runLen && !forceRepeat) {
             topArenaActive = !topArenaActive
             runLen = activeRunLen
             stepInRun = 0
+            isSwitch = true
+        } else {
+            isSwitch = false
         }
         stepInRun++
         val isTop = topArenaActive
@@ -118,25 +138,28 @@ private class PhaseShiftController(
         uiState.value = PhaseShiftUiState(
             isTopArena = isTop,
             stimulus = PhaseStimulus(isCurved = Random.nextBoolean(), isMultiple = Random.nextBoolean()),
-            runStep = runStep,
+            runStep = if (isSwitch) 1 else runStep.coerceAtLeast(2).let { if (currentTrial == 1) 1 else it },
             lastCorrect = uiState.value.lastCorrect,
         )
         _hudState.value = GameHudState(
-            progressLabel = "Run ${if (isTop) "SHAPE" else "COUNT"} $runStep/$runLen  •  $currentTrial/$totalTrials",
+            progressLabel = "Run ${if (isTop) "SHAPE" else "COUNT"} ${stepInRun.coerceAtMost(runLen)}/$runLen  •  $currentTrial/$totalTrials",
             progressFraction = (currentTrial - 1).coerceAtLeast(0).toFloat() / totalTrials.toFloat(),
             currentTier = staircase.currentTier,
-            accuracyPercent = (staircase.overallAccuracy * 100f).roundToInt(),
+            currentSkillLevel = staircase.skillLevel,
+            accuracyPercent = staircase.displayAccuracyPercent,
             statusHint = if (isTop) "TOP: Curved or Angular?" else "BOTTOM: Single or Multiple?",
         )
     }
 
     fun respond(answerLeft: Boolean) {
+        if (paused || finished) return
         val state = uiState.value
         val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - trialStartMs, baselineLatencyMs)
         val isSwitch = state.runStep == 1 && currentTrial > 1
         val expectedLeft = if (state.isTopArena) state.stimulus.isCurved else !state.stimulus.isMultiple
         val correct = answerLeft == expectedLeft
         if (correct) sensory.onHit() else sensory.onError()
+        val tierBefore = staircase.currentTier
         val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 1800L, floorMs = 540L, halfLifeLevels = 5.5f)
         staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt)
         trials.add(
@@ -144,7 +167,7 @@ private class PhaseShiftController(
                 isCorrect = correct,
                 reactionTimeMs = rt,
                 isSwitchTrial = isSwitch,
-                difficultyTier = staircase.currentTier,
+                difficultyTier = tierBefore,
             )
         )
         uiState.value = state.copy(lastCorrect = correct)
@@ -152,13 +175,20 @@ private class PhaseShiftController(
     }
 
     private fun finishSession() {
+        finished = true
         val switchCost = TelemetryCalculator.computeSwitchCostMs(trials)
+        val cadence = when (runLen) {
+            3 -> "A-A-A-B-B-B"
+            2 -> "A-A-B-B"
+            else -> "A-B-A-B"
+        }
         _summary.value = GameSummary(
             gameId = GameId.PHASE_SHIFT,
-            modeLabel = "Alternating Runs (A-A-B-B)",
+            modeLabel = "Alternating Runs ($cadence)",
             accuracy = staircase.overallAccuracy,
             medianRtMs = TelemetryCalculator.medianReactionTimeMs(trials),
             endTier = staircase.currentTier,
+            endSkillLevel = staircase.skillLevel,
             trials = trials.toList(),
             customMetricLabel = "Proactive Switch Cost",
             customMetricValue = switchCost?.let { "$it ms" } ?: "—",
@@ -172,7 +202,7 @@ class PhaseShiftPlugin @Inject constructor() : BrainGamePlugin {
     override val category = CognitiveCategory.FLEXIBILITY
     override val accentColor = MindyColors.FlexMagenta
     override val instructionSummary =
-        "The task alternates predictably every 2 trials (TOP → TOP → BOTTOM → BOTTOM). Top judges SHAPE (Curved / Angular); Bottom judges COUNT (1 / Many)."
+        "The task alternates between TOP (SHAPE: Curved / Angular) and BOTTOM (COUNT: 1 / Many), tightening cadence from A-A-A-B-B-B down to A-B-A-B as you climb."
     override val modes = listOf(
         GameModeOption("aabb", "Rogers & Monsell Runs", "Adapts run cadence from A-A-A-B-B-B → A-A-B-B → A-B-A-B."),
     )
@@ -180,7 +210,7 @@ class PhaseShiftPlugin @Inject constructor() : BrainGamePlugin {
     override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
         val len = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(2.8f, 6.8f), intArrayOf(3, 2, 1))
         val cadence = when (len) {
-            3 -> "A-A-A-B"
+            3 -> "A-A-A-B-B-B"
             2 -> "A-A-B-B"
             else -> "A-B-A-B"
         }

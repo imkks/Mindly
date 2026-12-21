@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -41,6 +43,7 @@ import com.evertrail.mindy.engine.gamehost.GameSummary
 import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -68,13 +71,22 @@ private class ReceiptDetectiveController(
     private val baselineLatencyMs: Long,
 ) : GameController {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val itemNames = listOf("Coffee Beans", "USB-C Cable", "Notebook", "Green Tea", "Desk Lamp", "Almonds", "Water Bottle", "Markers")
+    private val itemNames = listOf(
+        "Coffee Beans", "USB-C Cable", "Notebook", "Green Tea", "Desk Lamp", "Almonds", "Water Bottle", "Markers",
+        "Olive Oil", "Oat Milk", "SD Card", "Battery Pack", "Gel Pens", "Index Cards", "Matcha Tin", "Ceramic Mug",
+        "Canvas Tote", "Lip Balm", "Hand Soap", "Trail Mix", "Dark Cocoa", "Pasta Box", "Sea Salt", "Key Ring",
+    )
     private val totalReceipts = 8
     private var currentReceipt = 0
     private var startMs = 0L
+    private var pauseStartMs = 0L
+    private var pausedAccumMs = 0L
+    private var isPaused = false
+    private var finished = false
+    private var job: Job? = null
     private val trials = mutableListOf<TrialEvent>()
 
-    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier))
+    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier, currentSkillLevel = staircase.skillLevel))
     override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
 
     private val _summary = MutableStateFlow<GameSummary?>(null)
@@ -84,15 +96,41 @@ private class ReceiptDetectiveController(
 
     override fun start() {
         currentReceipt = 0
+        isPaused = false
+        finished = false
+        pauseStartMs = 0L
+        pausedAccumMs = 0L
         trials.clear()
         nextReceipt()
     }
 
-    override fun pause() {}
-    override fun resume() { startMs = System.currentTimeMillis() }
-    override fun stop() { scope.cancel() }
+    override fun pause() {
+        if (isPaused || finished) return
+        isPaused = true
+        pauseStartMs = System.currentTimeMillis()
+        job?.cancel()
+    }
+
+    override fun resume() {
+        if (!isPaused || finished) return
+        isPaused = false
+        val delta = if (pauseStartMs > 0L) (System.currentTimeMillis() - pauseStartMs).coerceAtLeast(0L) else 0L
+        pauseStartMs = 0L
+        if (uiState.value.locked) {
+            nextReceipt()
+        } else {
+            pausedAccumMs += delta
+        }
+    }
+
+    override fun stop() {
+        finished = true
+        job?.cancel()
+        scope.cancel()
+    }
 
     private fun nextReceipt() {
+        if (finished || isPaused) return
         if (currentReceipt >= totalReceipts) {
             finishSession()
             return
@@ -131,6 +169,7 @@ private class ReceiptDetectiveController(
             }
         }
 
+        pausedAccumMs = 0L
         startMs = System.currentTimeMillis()
         uiState.value = ReceiptUiState(lines = lines, shownGrandTotal = shownTotal, errorLineIndex = errIdx)
         updateHud("Audit every line & total — tap the error or ALL ACCURATE")
@@ -138,17 +177,22 @@ private class ReceiptDetectiveController(
 
     fun pickLine(index: Int?) { // null = clean, 0..n-1 = line error, -2 = total error
         val state = uiState.value
-        if (state.locked) return
+        if (state.locked || isPaused || finished) return
         val correct = index == state.errorLineIndex
-        val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - startMs, baselineLatencyMs)
+        val rawRt = (System.currentTimeMillis() - startMs - pausedAccumMs).coerceAtLeast(150L)
+        val rt = sensory.calibrator.normalizeReactionTime(rawRt, baselineLatencyMs)
         if (correct) sensory.onHit() else sensory.onError()
-        val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 12000L, floorMs = 4500L, halfLifeLevels = 6.0f)
+        val skill = staircase.effectiveSkillLevel
+        val preTier = staircase.currentTier
+        val targetRt = state.lines.size * DifficultyCurves.asymptoticDecayMs(skill, startMs = 2800L, floorMs = 1150L, halfLifeLevels = 6.0f) + 1800L
         staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt, weight = 1.25f)
-        trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
+        trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, difficultyTier = preTier))
         uiState.value = state.copy(locked = true, pickedIndex = index)
         updateHud(if (correct) "Verified accurately!" else "Missed billing discrepancy")
-        scope.launch {
+        job?.cancel()
+        job = scope.launch {
             delay(950L)
+            if (isPaused || finished) return@launch
             nextReceipt()
         }
     }
@@ -158,18 +202,21 @@ private class ReceiptDetectiveController(
             progressLabel = "Receipt $currentReceipt / $totalReceipts",
             progressFraction = (currentReceipt - 1).coerceAtLeast(0).toFloat() / totalReceipts.toFloat(),
             currentTier = staircase.currentTier,
-            accuracyPercent = (staircase.overallAccuracy * 100f).roundToInt(),
+            currentSkillLevel = staircase.skillLevel,
+            accuracyPercent = staircase.displayAccuracyPercent,
             statusHint = hint,
         )
     }
 
     private fun finishSession() {
+        finished = true
         _summary.value = GameSummary(
             gameId = GameId.RECEIPT_DETECTIVE,
             modeLabel = "Ledger Audit",
             accuracy = staircase.overallAccuracy,
             medianRtMs = TelemetryCalculator.medianReactionTimeMs(trials),
             endTier = staircase.currentTier,
+            endSkillLevel = staircase.skillLevel,
             trials = trials.toList(),
             customMetricLabel = "Accurate Audits",
             customMetricValue = "${trials.count { it.isCorrect }} / $totalReceipts",
@@ -227,11 +274,15 @@ class ReceiptDetectivePlugin @Inject constructor() : BrainGamePlugin {
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 ObsidianCard(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false),
                     cornerRadius = 22.dp,
                 ) {
                     Column(
@@ -241,42 +292,56 @@ class ReceiptDetectivePlugin @Inject constructor() : BrainGamePlugin {
                         Text("EVER-TRAIL MARKET • LEDGER", style = MaterialTheme.typography.labelSmall, color = MindyColors.FocusViolet)
                         HorizontalDivider(color = MindyColors.Hairline)
 
-                        state.lines.forEachIndexed { idx, line ->
-                            val isErr = state.locked && state.errorLineIndex == idx
-                            val isBadPick = state.locked && state.pickedIndex == idx && state.errorLineIndex != idx
-                            val lineAccent = when {
-                                isErr -> MindyColors.LogicEmerald
-                                isBadPick -> MindyColors.SignalCoral
-                                else -> MindyColors.MetallicSilver.copy(alpha = 0.45f)
-                            }
-                            MachinedTouchPad(
-                                accentColor = lineAccent,
-                                onClick = { ctrl.pickLine(idx) },
-                                modifier = Modifier.fillMaxWidth(),
-                                height = 46.dp,
-                                active = isErr || isBadPick,
-                                cornerRadius = 16.dp,
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f, fill = false)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            state.lines.forEachIndexed { idx, line ->
+                                val isErr = state.locked && state.errorLineIndex == idx
+                                val isBadPick = state.locked && state.pickedIndex == idx && state.errorLineIndex != idx
+                                val lineAccent = when {
+                                    isErr -> MindyColors.LogicEmerald
+                                    isBadPick -> MindyColors.SignalCoral
+                                    else -> MindyColors.MetallicSilver.copy(alpha = 0.45f)
+                                }
+                                MachinedTouchPad(
+                                    accentColor = lineAccent,
+                                    onClick = { ctrl.pickLine(idx) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    height = 46.dp,
+                                    active = isErr || isBadPick,
+                                    cornerRadius = 16.dp,
                                 ) {
-                                    Text("${line.name}  (${line.qty}×$${line.unitPrice})", fontFamily = FontFamily.Monospace, color = MindyColors.TextPrimary)
-                                    Text("$${line.shownTotal}", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = MindyColors.FocusViolet)
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text("${line.name}  (${line.qty}×$${line.unitPrice})", fontFamily = FontFamily.Monospace, color = MindyColors.TextPrimary)
+                                        Text("$${line.shownTotal}", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = MindyColors.FocusViolet)
+                                    }
                                 }
                             }
                         }
 
                         HorizontalDivider(color = MindyColors.Hairline)
                         val totalErr = state.locked && state.errorLineIndex == -2
+                        val totalBadPick = state.locked && state.pickedIndex == -2 && state.errorLineIndex != -2
+                        val totalAccent = when {
+                            totalErr -> MindyColors.LogicEmerald
+                            totalBadPick -> MindyColors.SignalCoral
+                            else -> MindyColors.FocusViolet
+                        }
                         MachinedTouchPad(
-                            accentColor = if (totalErr) MindyColors.LogicEmerald else MindyColors.FocusViolet,
+                            accentColor = totalAccent,
                             onClick = { ctrl.pickLine(-2) },
                             modifier = Modifier.fillMaxWidth(),
                             height = 50.dp,
-                            active = totalErr,
+                            active = totalErr || totalBadPick,
                             cornerRadius = 16.dp,
                         ) {
                             Row(

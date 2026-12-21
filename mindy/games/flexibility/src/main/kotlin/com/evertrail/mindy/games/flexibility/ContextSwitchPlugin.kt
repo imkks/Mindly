@@ -71,12 +71,18 @@ private class ContextSwitchController(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val totalTrials = 24
     private val digits = listOf(1, 2, 3, 4, 6, 7, 8, 9) // Excludes 5 for crisp magnitude split
+    private val congruentDigits = listOf(1, 3, 6, 8)
+    private val incongruentDigits = listOf(2, 4, 7, 9)
     private var currentTrial = 0
     private var currentRule = ContextRule.PARITY
     private var trialStartMs = 0L
+    private var pauseStartMs = 0L
+    private var pausedAccumMs = 0L
+    private var isPaused = false
+    private var finished = false
     private val trials = mutableListOf<TrialEvent>()
 
-    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier))
+    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier, currentSkillLevel = staircase.skillLevel))
     override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
 
     private val _summary = MutableStateFlow<GameSummary?>(null)
@@ -86,27 +92,51 @@ private class ContextSwitchController(
 
     override fun start() {
         currentTrial = 0
+        isPaused = false
+        finished = false
+        pauseStartMs = 0L
+        pausedAccumMs = 0L
         trials.clear()
         currentRule = ContextRule.PARITY
         nextTrial(first = true)
     }
 
-    override fun pause() {}
-    override fun resume() { trialStartMs = System.currentTimeMillis() }
-    override fun stop() { scope.cancel() }
+    override fun pause() {
+        if (isPaused || finished) return
+        isPaused = true
+        pauseStartMs = System.currentTimeMillis()
+    }
+
+    override fun resume() {
+        if (!isPaused || finished) return
+        isPaused = false
+        if (pauseStartMs > 0L) {
+            pausedAccumMs += (System.currentTimeMillis() - pauseStartMs).coerceAtLeast(0L)
+            pauseStartMs = 0L
+        }
+    }
+
+    override fun stop() {
+        finished = true
+        scope.cancel()
+    }
 
     private fun nextTrial(first: Boolean = false) {
+        if (finished) return
         if (currentTrial >= totalTrials) {
             finishSession()
             return
         }
         currentTrial++
-        val switchProb = DifficultyCurves.asymptoticApproach(staircase.effectiveSkillLevel, start = 0.22f, ceiling = 0.68f, halfLifeLevels = 5.5f)
+        val skill = staircase.effectiveSkillLevel
+        val switchProb = DifficultyCurves.asymptoticApproach(skill, start = 0.22f, ceiling = 0.68f, halfLifeLevels = 5.5f)
         val shouldSwitch = !first && Random.nextFloat() < switchProb
         if (shouldSwitch) {
             currentRule = if (currentRule == ContextRule.PARITY) ContextRule.MAGNITUDE else ContextRule.PARITY
         }
-        val digit = digits.random()
+        val incongruentBias = DifficultyCurves.asymptoticApproach(skill, start = 0.50f, ceiling = 0.88f, halfLifeLevels = 5.0f)
+        val digit = if (Random.nextFloat() < incongruentBias) incongruentDigits.random() else congruentDigits.random()
+        pausedAccumMs = 0L
         trialStartMs = System.currentTimeMillis()
         uiState.value = ContextUiState(
             rule = currentRule,
@@ -118,15 +148,18 @@ private class ContextSwitchController(
             progressLabel = "Trial $currentTrial / $totalTrials",
             progressFraction = (currentTrial - 1).coerceAtLeast(0).toFloat() / totalTrials.toFloat(),
             currentTier = staircase.currentTier,
-            accuracyPercent = (staircase.overallAccuracy * 100f).roundToInt(),
+            currentSkillLevel = staircase.skillLevel,
+            accuracyPercent = staircase.displayAccuracyPercent,
             statusHint = if (currentRule == ContextRule.PARITY) "PARITY: Odd or Even?" else "MAGNITUDE: Low (<5) or High (>5)?",
         )
     }
 
     /** answerLeft = true for ODD / LOW (<5); false for EVEN / HIGH (>5). */
     fun respond(answerLeft: Boolean) {
+        if (isPaused || finished) return
         val state = uiState.value
-        val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - trialStartMs, baselineLatencyMs)
+        val rawRt = (System.currentTimeMillis() - trialStartMs - pausedAccumMs).coerceAtLeast(80L)
+        val rt = sensory.calibrator.normalizeReactionTime(rawRt, baselineLatencyMs)
         val expectedLeft = when (state.rule) {
             ContextRule.PARITY -> state.digit % 2 == 1
             ContextRule.MAGNITUDE -> state.digit < 5
@@ -134,6 +167,7 @@ private class ContextSwitchController(
         val correct = answerLeft == expectedLeft
         if (correct) sensory.onHit() else sensory.onError()
 
+        val preTier = staircase.currentTier
         val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 1900L, floorMs = 560L, halfLifeLevels = 5.5f)
         staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt)
         trials.add(
@@ -141,7 +175,7 @@ private class ContextSwitchController(
                 isCorrect = correct,
                 reactionTimeMs = rt,
                 isSwitchTrial = state.isSwitchTrial,
-                difficultyTier = staircase.currentTier,
+                difficultyTier = preTier,
             )
         )
         uiState.value = state.copy(feedbackOk = correct)
@@ -149,13 +183,15 @@ private class ContextSwitchController(
     }
 
     private fun finishSession() {
+        finished = true
         val switchCost = TelemetryCalculator.computeSwitchCostMs(trials)
         _summary.value = GameSummary(
             gameId = GameId.CONTEXT_SWITCH,
-            modeLabel = "Cued Switching",
+            modeLabel = "Cued Switch",
             accuracy = staircase.overallAccuracy,
             medianRtMs = TelemetryCalculator.medianReactionTimeMs(trials),
             endTier = staircase.currentTier,
+            endSkillLevel = staircase.skillLevel,
             trials = trials.toList(),
             customMetricLabel = "Measured Switch Cost",
             customMetricValue = switchCost?.let { "$it ms" } ?: "—",
@@ -249,6 +285,15 @@ class ContextSwitchPlugin @Inject constructor() : BrainGamePlugin {
                     }
                 }
                 EllipticalContactShadow(width = 180.dp, height = 22.dp)
+                val fb = state.feedbackOk
+                if (fb != null) {
+                    Text(
+                        text = if (fb) "CORRECT" else "MISSED",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (fb) MindyColors.LogicEmerald else MindyColors.SignalCoral,
+                    )
+                }
             }
 
             Row(

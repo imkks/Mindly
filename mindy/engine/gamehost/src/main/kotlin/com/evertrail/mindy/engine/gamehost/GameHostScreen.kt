@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -129,6 +130,7 @@ fun GameHostScreen(
         val staircase = AdaptiveStaircase.continuous(
             initialSkill = currentStartSkill,
             sessionsPlayed = currentSessionsPlayed,
+            warmupTrials = plugin.defaultWarmupTrials,
             customStateFloat = currentCustomState,
         )
         val ctrl = plugin.createController(
@@ -791,18 +793,35 @@ private fun BriefingView(
                 ) {
                     repeat(10) { idx ->
                         val isCurrentPartial = !isMastery && idx == filledCount - 1 && tierFrac > 0.05f
-                        Box(
-                            modifier = Modifier
-                                .size(width = 12.dp, height = 4.dp)
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(
-                                    when {
-                                        idx < filledCount - 1 || isMastery -> domainAccent
-                                        idx == filledCount - 1 -> domainAccent.copy(alpha = if (isCurrentPartial) 0.85f else 0.7f)
-                                        else -> palette.surfaceElevated
-                                    },
-                                ),
-                        )
+                        if (isCurrentPartial) {
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 12.dp, height = 4.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(palette.surfaceElevated),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(tierFrac.coerceIn(0.15f, 1f))
+                                        .fillMaxHeight()
+                                        .clip(RoundedCornerShape(2.dp))
+                                        .background(domainAccent),
+                                )
+                            }
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 12.dp, height = 4.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(
+                                        when {
+                                            idx < filledCount - 1 || isMastery -> domainAccent
+                                            idx == filledCount - 1 -> domainAccent.copy(alpha = 0.7f)
+                                            else -> palette.surfaceElevated
+                                        },
+                                    ),
+                            )
+                        }
                     }
                 }
                 Text(
@@ -1085,8 +1104,9 @@ private fun SummaryView(
     }
     val accPct = (summary.accuracy * 100f).roundToInt()
     val outcomeLabel = when {
-        accPct in 78..88 -> "Inside target learning zone (78–82%)"
-        accPct > 88 -> "Above target zone — tier adjusting up"
+        accPct in 76..86 -> "Inside target learning zone (76–86%)"
+        accPct > 86 && skillDelta > 0.02f -> "Above target zone — level climbing"
+        accPct > 86 -> "High accuracy — pick up pace to climb faster"
         else -> "Challenge calibrated — continue building rhythm"
     }
 

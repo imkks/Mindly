@@ -1,6 +1,7 @@
 package com.evertrail.mindy.core.neuro
 
 import kotlin.math.floor
+import kotlin.math.roundToInt
 
 /**
  * Psychophysical adaptive staircase targeting ~78–82% accuracy (Zone of Proximal Development).
@@ -94,6 +95,10 @@ class AdaptiveStaircase(
     val overallAccuracy: Float
         get() = if (totalTrials == 0) 0f else totalCorrect.toFloat() / totalTrials.toFloat()
 
+    /** Display-safe accuracy percent that shows 100% before the first scored trial. */
+    val displayAccuracyPercent: Int
+        get() = if (totalTrials == 0) 100 else (overallAccuracy * 100f).roundToInt()
+
     /**
      * Records a single trial outcome (discrete or continuous) and updates [skillLevel] / [currentTier].
      * Returns true if the integer [currentTier] changed.
@@ -161,11 +166,13 @@ class AdaptiveStaircase(
     ): Boolean {
         val previousTier = currentTier
         val maxGainThisSession = 2.6f
+        val maxDropThisSession = 1.6f
         val maxSkillCap = if (maxTier == Int.MAX_VALUE) {
             startSkillLevel + maxGainThisSession
         } else {
             minOf(maxTier.toFloat() + 0.99f, startSkillLevel + maxGainThisSession)
         }
+        val minSkillFloor = maxOf(minTier.toFloat(), startSkillLevel - maxDropThisSession)
 
         val masteryDamping = if (skillLevel > 10f) {
             1f / (1f + 0.14f * (skillLevel - 10f))
@@ -224,9 +231,74 @@ class AdaptiveStaircase(
             }
 
             skillLevel = (skillLevel - downStep * weight)
-                .coerceAtLeast(minTier.toFloat())
+                .coerceAtLeast(minSkillFloor)
         }
 
+        currentTier = floor(skillLevel).toInt().coerceAtLeast(minTier)
+        return currentTier != previousTier
+    }
+
+    /**
+     * Records a holistic session or board outcome for 1–2 board games or probabilistic games
+     * (e.g. Velocity Grid, Focus Grid, Bias Mirror) where trial-by-trial 3-up/1-down stepping
+     * either under-climbs or has the wrong equilibrium.
+     */
+    fun recordSessionResult(
+        scoreRatio: Float,
+        targetEquilibrium: Float = 0.80f,
+        reactionTimeMs: Long? = null,
+        targetRtMs: Long? = null,
+        maxGain: Float = 1.10f,
+        maxLoss: Float = 0.70f,
+    ): Boolean {
+        val previousTier = currentTier
+        val clampedScore = scoreRatio.coerceIn(0f, 1f)
+        val clampedTarget = targetEquilibrium.coerceIn(0.1f, 0.95f)
+        val diff = clampedScore - clampedTarget
+
+        val maxGainThisSession = 2.6f
+        val maxDropThisSession = 1.6f
+        val maxSkillCap = if (maxTier == Int.MAX_VALUE) {
+            startSkillLevel + maxGainThisSession
+        } else {
+            minOf(maxTier.toFloat() + 0.99f, startSkillLevel + maxGainThisSession)
+        }
+        val minSkillFloor = maxOf(minTier.toFloat(), startSkillLevel - maxDropThisSession)
+
+        val masteryDamping = if (skillLevel > 10f) {
+            1f / (1f + 0.14f * (skillLevel - 10f))
+        } else {
+            1f
+        }
+
+        val isSlow = reactionTimeMs != null && targetRtMs != null &&
+            reactionTimeMs > 0L && targetRtMs > 0L &&
+            reactionTimeMs > (targetRtMs * 1.35f).toLong()
+        val isFast = reactionTimeMs != null && targetRtMs != null &&
+            reactionTimeMs in 1L..(targetRtMs * 0.85f).toLong()
+
+        val delta = if (diff >= 0f) {
+            val frac = (diff / (1f - clampedTarget)).coerceIn(0f, 1f)
+            var gain = frac * maxGain
+            if (isSlow) {
+                gain *= 0.45f
+            } else if (isFast) {
+                gain *= 1.15f
+            }
+            if (!isSlow && sessionsPlayed < 2 && skillLevel < 3.0f) {
+                gain *= 1.25f
+            }
+            gain * masteryDamping
+        } else {
+            val frac = (-diff / clampedTarget).coerceIn(0f, 1f)
+            var loss = frac * maxLoss
+            if (skillLevel > 10f) {
+                loss *= 0.85f
+            }
+            -loss
+        }
+
+        skillLevel = (skillLevel + delta).coerceIn(minSkillFloor, maxSkillCap)
         currentTier = floor(skillLevel).toInt().coerceAtLeast(minTier)
         return currentTier != previousTier
     }

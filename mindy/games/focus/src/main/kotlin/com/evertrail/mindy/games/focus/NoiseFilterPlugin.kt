@@ -68,10 +68,15 @@ private class NoiseFilterController(
     private val banners = listOf("NEW ALERT • 2m", "SYNC INTERRUPT", "UPDATE READY", "UNREAD SIGNAL (4)", "NOISE BURST")
     private val totalTrials = 24
     private var currentTrial = 0
+    private var congruentCount = 0
     private var trialStartMs = 0L
+    private var pauseStartMs = 0L
+    private var pausedAccumMs = 0L
+    private var isPaused = false
+    private var finished = false
     private val trials = mutableListOf<TrialEvent>()
 
-    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier))
+    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier, currentSkillLevel = staircase.skillLevel))
     override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
 
     private val _summary = MutableStateFlow<GameSummary?>(null)
@@ -81,27 +86,53 @@ private class NoiseFilterController(
 
     override fun start() {
         currentTrial = 0
+        congruentCount = 0
+        isPaused = false
+        finished = false
+        pauseStartMs = 0L
+        pausedAccumMs = 0L
         trials.clear()
         nextTrial()
     }
 
-    override fun pause() {}
-    override fun resume() { trialStartMs = System.currentTimeMillis() }
-    override fun stop() { scope.cancel() }
+    override fun pause() {
+        if (isPaused || finished) return
+        isPaused = true
+        pauseStartMs = System.currentTimeMillis()
+    }
+
+    override fun resume() {
+        if (!isPaused || finished) return
+        isPaused = false
+        if (pauseStartMs > 0L) {
+            pausedAccumMs += (System.currentTimeMillis() - pauseStartMs).coerceAtLeast(0L)
+            pauseStartMs = 0L
+        }
+    }
+
+    override fun stop() {
+        finished = true
+        scope.cancel()
+    }
 
     private fun nextTrial() {
+        if (finished) return
         if (currentTrial >= totalTrials) {
             finishSession()
             return
         }
+        val remainingInclThis = totalTrials - currentTrial
         currentTrial++
         val skill = staircase.effectiveSkillLevel
         val centerLeft = Random.nextBoolean()
         val incongruentProb = DifficultyCurves.asymptoticApproach(skill, start = 0.35f, ceiling = 0.88f, halfLifeLevels = 5.0f)
-        val incongruent = Random.nextFloat() < incongruentProb
+        val forceCongruent = congruentCount < 4 && remainingInclThis <= (4 - congruentCount)
+        val incongruent = !forceCongruent && Random.nextFloat() < incongruentProb
+        if (!incongruent) congruentCount++
         val flankerLeft = if (incongruent) !centerLeft else centerLeft
         val flankerPairs = DifficultyCurves.bandedInt(skill, floatArrayOf(2.5f, 5.5f, 8.5f), intArrayOf(1, 2, 3, 4))
         val bannerProb = if (skill < 2.2f) 0f else DifficultyCurves.asymptoticApproach(skill - 1.2f, start = 0.30f, ceiling = 1.0f, halfLifeLevels = 3.5f)
+        pausedAccumMs = 0L
         trialStartMs = System.currentTimeMillis()
         uiState.value = NoiseUiState(
             centerPointsLeft = centerLeft,
@@ -116,32 +147,38 @@ private class NoiseFilterController(
             progressLabel = "Signal $currentTrial / $totalTrials",
             progressFraction = (currentTrial - 1).coerceAtLeast(0).toFloat() / totalTrials.toFloat(),
             currentTier = staircase.currentTier,
-            accuracyPercent = (staircase.overallAccuracy * 100f).roundToInt(),
+            currentSkillLevel = staircase.skillLevel,
+            accuracyPercent = staircase.displayAccuracyPercent,
             statusHint = "Focus ONLY on the center arrow!",
         )
     }
 
     fun respond(userLeft: Boolean) {
+        if (isPaused || finished) return
         val state = uiState.value
-        val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - trialStartMs, baselineLatencyMs)
+        val rawRt = (System.currentTimeMillis() - trialStartMs - pausedAccumMs).coerceAtLeast(80L)
+        val rt = sensory.calibrator.normalizeReactionTime(rawRt, baselineLatencyMs)
         val correct = userLeft == state.centerPointsLeft
         val incongruent = state.centerPointsLeft != state.flankerPointsLeft
         if (correct) sensory.onHit() else sensory.onError()
+        val preTier = staircase.currentTier
         val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 1250L, floorMs = 420L, halfLifeLevels = 5.5f)
         staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt)
-        trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, isSwitchTrial = incongruent, difficultyTier = staircase.currentTier))
+        trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, isSwitchTrial = incongruent, difficultyTier = preTier))
         uiState.value = state.copy(lastCorrect = correct)
         nextTrial()
     }
 
     private fun finishSession() {
+        finished = true
         val cost = TelemetryCalculator.computeSwitchCostMs(trials)
         _summary.value = GameSummary(
             gameId = GameId.NOISE_FILTER,
-            modeLabel = "Flanker + Distractors",
+            modeLabel = "Eriksen Flanker",
             accuracy = staircase.overallAccuracy,
             medianRtMs = TelemetryCalculator.medianReactionTimeMs(trials),
             endTier = staircase.currentTier,
+            endSkillLevel = staircase.skillLevel,
             trials = trials.toList(),
             customMetricLabel = "Flanker Distractor Cost",
             customMetricValue = cost?.let { "$it ms" } ?: "—",
@@ -225,14 +262,21 @@ class NoiseFilterPlugin @Inject constructor() : BrainGamePlugin {
                     },
                 ) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        val flankerStr = List(state.flankerPairs.coerceIn(1, 4)) { f }.joinToString(" ")
+                        val pairs = state.flankerPairs.coerceIn(1, 4)
+                        val flankerStr = List(pairs) { f }.joinToString(if (pairs >= 4) "" else " ")
+                        val flankerSize = when {
+                            pairs >= 4 -> 26.sp
+                            pairs == 3 -> 32.sp
+                            else -> 44.sp
+                        }
+                        val centerSize = if (pairs >= 4) 50.sp else 62.sp
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(if (pairs >= 4) 6.dp else 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(flankerStr, fontSize = if (state.flankerPairs >= 3) 34.sp else 46.sp, color = MindyColors.TextMuted)
-                            Text(c, fontSize = 62.sp, fontWeight = FontWeight.ExtraBold, color = MindyColors.FocusViolet)
-                            Text(flankerStr, fontSize = if (state.flankerPairs >= 3) 34.sp else 46.sp, color = MindyColors.TextMuted)
+                            Text(flankerStr, fontSize = flankerSize, maxLines = 1, softWrap = false, color = MindyColors.TextMuted)
+                            Text(c, fontSize = centerSize, maxLines = 1, softWrap = false, fontWeight = FontWeight.ExtraBold, color = MindyColors.FocusViolet)
+                            Text(flankerStr, fontSize = flankerSize, maxLines = 1, softWrap = false, color = MindyColors.TextMuted)
                         }
                     }
                 }

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -39,6 +40,7 @@ import com.evertrail.mindy.engine.gamehost.GameSummary
 import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -72,12 +74,16 @@ private class GlitchSenseController(
     private val totalBoards = 12
     private var currentBoard = 0
     private var boardStartMs = 0L
+    private var pauseStartMs = 0L
+    private var pausedAccumMs = 0L
     private var isPaused = false
+    private var finished = false
+    private var job: Job? = null
     private var hits = 0
     private var falseAlarms = 0
     private val trials = mutableListOf<TrialEvent>()
 
-    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier))
+    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier, currentSkillLevel = staircase.skillLevel))
     override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
 
     private val _summary = MutableStateFlow<GameSummary?>(null)
@@ -89,16 +95,38 @@ private class GlitchSenseController(
         currentBoard = 0
         hits = 0
         falseAlarms = 0
+        isPaused = false
+        finished = false
+        pauseStartMs = 0L
+        pausedAccumMs = 0L
         trials.clear()
         nextBoard()
     }
 
-    override fun pause() { isPaused = true }
-    override fun resume() {
-        isPaused = false
-        boardStartMs = System.currentTimeMillis()
+    override fun pause() {
+        if (isPaused || finished) return
+        isPaused = true
+        pauseStartMs = System.currentTimeMillis()
+        job?.cancel()
     }
-    override fun stop() { scope.cancel() }
+
+    override fun resume() {
+        if (!isPaused || finished) return
+        isPaused = false
+        val delta = if (pauseStartMs > 0L) (System.currentTimeMillis() - pauseStartMs).coerceAtLeast(0L) else 0L
+        pauseStartMs = 0L
+        if (uiState.value.isLocked) {
+            nextBoard()
+        } else {
+            pausedAccumMs += delta
+        }
+    }
+
+    override fun stop() {
+        finished = true
+        job?.cancel()
+        scope.cancel()
+    }
 
     fun stepFrame(dtSec: Float) {
         if (isPaused) return
@@ -106,6 +134,7 @@ private class GlitchSenseController(
     }
 
     private fun nextBoard() {
+        if (isPaused || finished) return
         if (currentBoard >= totalBoards) {
             finishSession()
             return
@@ -119,6 +148,7 @@ private class GlitchSenseController(
         val glitch = if (isClean) null else Random.nextInt(totalCells)
         val offsetRad = DifficultyCurves.asymptoticApproach(skill, start = 2.1f, ceiling = 0.30f, halfLifeLevels = 5.0f)
 
+        pausedAccumMs = 0L
         boardStartMs = System.currentTimeMillis()
         uiState.value = GlitchUiState(
             gridCols = 3,
@@ -148,8 +178,11 @@ private class GlitchSenseController(
     }
 
     private fun recordOutcome(correct: Boolean, selected: Int) {
-        val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - boardStartMs, baselineLatencyMs)
+        if (isPaused || finished) return
+        val rawRt = (System.currentTimeMillis() - boardStartMs - pausedAccumMs).coerceAtLeast(100L)
+        val rt = sensory.calibrator.normalizeReactionTime(rawRt, baselineLatencyMs)
         if (correct) sensory.onHit() else sensory.onError()
+        val preTier = staircase.currentTier
         val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 3400L, floorMs = 1100L, halfLifeLevels = 5.5f)
         staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt)
         trials.add(
@@ -157,7 +190,7 @@ private class GlitchSenseController(
                 isCorrect = correct,
                 reactionTimeMs = rt,
                 isLureTrial = uiState.value.glitchIndex == null,
-                difficultyTier = staircase.currentTier,
+                difficultyTier = preTier,
             )
         )
         uiState.value = uiState.value.copy(selectedIndex = selected, lastCorrect = correct, isLocked = true)
@@ -169,8 +202,10 @@ private class GlitchSenseController(
                 else -> "Missed the phase glitch"
             }
         )
-        scope.launch {
+        job?.cancel()
+        job = scope.launch {
             delay(750L)
+            if (isPaused || finished) return@launch
             nextBoard()
         }
     }
@@ -180,18 +215,21 @@ private class GlitchSenseController(
             progressLabel = "Sweep $currentBoard / $totalBoards",
             progressFraction = (currentBoard - 1).coerceAtLeast(0).toFloat() / totalBoards.toFloat(),
             currentTier = staircase.currentTier,
-            accuracyPercent = (staircase.overallAccuracy * 100f).roundToInt(),
+            currentSkillLevel = staircase.skillLevel,
+            accuracyPercent = staircase.displayAccuracyPercent,
             statusHint = hint,
         )
     }
 
     private fun finishSession() {
+        finished = true
         _summary.value = GameSummary(
             gameId = GameId.GLITCH_SENSE,
-            modeLabel = "Telemetry d' Console",
+            modeLabel = "d' Telemetry Matrix",
             accuracy = staircase.overallAccuracy,
             medianRtMs = TelemetryCalculator.medianReactionTimeMs(trials),
             endTier = staircase.currentTier,
+            endSkillLevel = staircase.skillLevel,
             trials = trials.toList(),
             customMetricLabel = "False Alarms",
             customMetricValue = "$falseAlarms",
@@ -207,7 +245,7 @@ class GlitchSensePlugin @Inject constructor() : BrainGamePlugin {
     override val instructionSummary =
         "Every live telemetry waveform oscillates in exact phase — except one subtle glitch. Tap it fast, or tap ALL CLEAR on clean sweeps."
     override val modes = listOf(
-        GameModeOption("dprime", "d' Telemetry Matrix", "80% phase glitch boards, 20% Clean-Sweep false-alarm checks."),
+        GameModeOption("dprime", "d' Telemetry Matrix", "Adaptive phase-glitch matrix with Clean-Sweep false-alarm checks."),
     )
 
     override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
@@ -274,12 +312,13 @@ class GlitchSensePlugin @Inject constructor() : BrainGamePlugin {
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
+                    verticalArrangement = Arrangement.spacedBy(if (state.gridRows >= 5) 8.dp else 10.dp),
                 ) {
-                    val cellHeight = if (state.gridRows >= 4) 86.dp else 102.dp
                     for (r in 0 until state.gridRows) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             for (c in 0 until state.gridCols) {
@@ -295,8 +334,10 @@ class GlitchSensePlugin @Inject constructor() : BrainGamePlugin {
                                 MachinedTouchPad(
                                     accentColor = padAccent,
                                     onClick = { ctrl.selectCell(idx) },
-                                    modifier = Modifier.weight(1f),
-                                    height = cellHeight,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight(),
+                                    height = 56.dp,
                                     active = isRevealed,
                                     cornerRadius = 16.dp,
                                 ) {

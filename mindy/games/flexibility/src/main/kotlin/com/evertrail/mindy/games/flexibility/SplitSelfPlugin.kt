@@ -43,6 +43,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.Locale
 import javax.inject.Inject
 import kotlin.math.roundToInt
 import kotlin.random.Random
@@ -71,9 +72,11 @@ private class SplitSelfController(
     private val totalTrials = 16
     private var currentTrial = 0
     private var trialStartMs = 0L
+    private var paused = false
+    private var finished = false
     private val trials = mutableListOf<TrialEvent>()
 
-    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier))
+    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier, currentSkillLevel = staircase.skillLevel))
     override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
 
     private val _summary = MutableStateFlow<GameSummary?>(null)
@@ -83,44 +86,67 @@ private class SplitSelfController(
 
     override fun start() {
         currentTrial = 0
+        paused = false
+        finished = false
         trials.clear()
         nextTrap()
     }
 
-    override fun pause() {}
-    override fun resume() { trialStartMs = System.currentTimeMillis() }
-    override fun stop() { scope.cancel() }
+    override fun pause() { paused = true }
+    override fun resume() {
+        if (finished) return
+        paused = false
+        trialStartMs = System.currentTimeMillis()
+    }
+    override fun stop() {
+        finished = true
+        scope.cancel()
+    }
 
     private fun generateTrap(): CrtTrap {
         val skill = staircase.effectiveSkillLevel
-        val tight = skill >= 4.5f
-        return when (Random.nextInt(3)) {
+        val band = DifficultyCurves.bandedInt(skill, floatArrayOf(3.0f, 6.0f, 9.0f), intArrayOf(0, 1, 2, 3))
+        val branchCount = if (skill >= 5.5f) 4 else 3
+        val gap = when (band) {
+            0 -> Random.nextInt(5, 9)
+            1 -> Random.nextInt(3, 6)
+            2 -> Random.nextInt(2, 4)
+            else -> Random.nextInt(1, 3)
+        }
+        return when (Random.nextInt(branchCount)) {
             0 -> {
-                // Denominator Neglect: narrower margin at higher skill!
-                val smallNum = Random.nextInt(1, 4)
-                val smallDen = smallNum * listOf(5, 8, 10).random()
-                val smallPct = (smallNum * 100.0 / smallDen)
+                // Denominator Neglect with foils so smaller denominator isn't always higher %
+                val smallNum = Random.nextInt(1, 5)
+                val smallDen = listOf(10, 20, 25).random()
+                val smallPct = (smallNum * 100) / smallDen
                 val bigDen = 100
-                val gap = if (tight) Random.nextInt(1, 3) else Random.nextInt(3, 7)
-                val bigNum = (smallPct - gap).roundToInt().coerceIn(smallNum + 1, 30)
-                val bigPct = bigNum.toDouble()
+                val largerDenWins = Random.nextBoolean()
+                val bigNum = if (largerDenWins) {
+                    (smallPct + gap).coerceIn(smallNum + 1, 65)
+                } else {
+                    (smallPct - gap).coerceIn(smallNum + 1, 60)
+                }
+                val finalSmallPct = (smallNum * 100.0 / smallDen).roundToInt()
+                val bigPct = bigNum
+                val safeBigNum = if (bigPct == finalSmallPct) bigNum + (if (largerDenWins) 1 else -1) else bigNum
                 val swap = Random.nextBoolean()
                 val smallText = "$smallNum winning orbs in $smallDen"
-                val bigText = "$bigNum winning orbs in $bigDen"
+                val bigText = "$safeBigNum winning orbs in $bigDen"
+                val smallIsBetter = finalSmallPct > safeBigNum
                 CrtTrap(
                     categoryLabel = "DENOMINATOR NEGLECT",
                     prompt = "Which jar gives a HIGHER chance of drawing a winning orb?",
                     optionA = if (swap) bigText else smallText,
                     optionB = if (swap) smallText else bigText,
-                    answerIsA = !swap,
-                    explanation = "$smallNum/$smallDen = ${smallPct.roundToInt()}% vs $bigNum/$bigDen = ${bigPct.roundToInt()}%",
+                    answerIsA = if (swap) !smallIsBetter else smallIsBetter,
+                    explanation = "$smallNum/$smallDen = $finalSmallPct% vs $safeBigNum/$bigDen = $safeBigNum%",
                 )
             }
             1 -> {
-                // Framing Flip: tighter percentage delta at higher skill!
-                val passA = Random.nextInt(58, 86)
-                val deltaList = if (tight) listOf(-3, -2, -1, 1, 2, 3) else listOf(-8, -6, 6, 8)
-                val failB = (100 - passA) + deltaList.random()
+                // Framing Flip: tighter percentage delta at higher bands
+                val passA = Random.nextInt(54, 88)
+                val signedGap = if (Random.nextBoolean()) gap else -gap
+                val failB = (100 - passA) + signedGap
                 val passB = 100 - failB
                 val aIsBetter = passA > passB
                 val swap = Random.nextBoolean()
@@ -135,26 +161,54 @@ private class SplitSelfController(
                     explanation = "$failB% failure = $passB% success vs $passA% success",
                 )
             }
-            else -> {
-                // Proportional Gain Trap: closer percentage returns at higher skill!
+            2 -> {
+                // Proportional Gain Trap with foils so smaller stake isn't always higher %
                 val baseA = listOf(20, 25, 40, 50).random()
-                val rateA = if (tight) listOf(0.20, 0.24, 0.25).random() else listOf(0.30, 0.40).random()
-                val gainA = (baseA * rateA).roundToInt()
                 val baseB = baseA * listOf(4, 5).random()
-                val rateB = if (tight) listOf(0.15, 0.16, 0.18).random() else listOf(0.10, 0.12).random()
-                val gainB = (baseB * rateB).roundToInt()
-                val pctA = (gainA * 100.0 / baseA).roundToInt()
-                val pctB = (gainB * 100.0 / baseB).roundToInt()
+                val pctA = listOf(16, 20, 24, 28, 32).random()
+                val largerStakeWins = Random.nextBoolean()
+                val pctB = if (largerStakeWins) {
+                    (pctA + gap).coerceAtMost(48)
+                } else {
+                    (pctA - gap).coerceAtLeast(8)
+                }
+                val gainA = (baseA * pctA) / 100
+                val gainB = (baseB * pctB) / 100
+                val truePctA = (gainA * 100.0 / baseA).roundToInt()
+                val truePctB = (gainB * 100.0 / baseB).roundToInt()
+                val adjustedGainB = if (truePctA == truePctB) gainB + if (largerStakeWins) (baseB / 50).coerceAtLeast(1) else -(baseB / 50).coerceAtLeast(1) else gainB
+                val finalPctB = (adjustedGainB * 100.0 / baseB).roundToInt()
+                val aIsBetter = truePctA > finalPctB
                 val swap = Random.nextBoolean()
                 val textA = "+$$gainA on a $$baseA stake"
-                val textB = "+$$gainB on a $$baseB stake"
+                val textB = "+$$adjustedGainB on a $$baseB stake"
                 CrtTrap(
                     categoryLabel = "RATIO OVERRIDE",
                     prompt = "Which option delivers a HIGHER percentage return?",
                     optionA = if (swap) textB else textA,
                     optionB = if (swap) textA else textB,
-                    answerIsA = !swap,
-                    explanation = "$pctA% return vs $pctB% return",
+                    answerIsA = if (swap) !aIsBetter else aIsBetter,
+                    explanation = "$truePctA% return vs $finalPctB% return",
+                )
+            }
+            else -> {
+                // Compound Discount Override (20% then 20% = 36% off, not 40%!)
+                val d1 = listOf(10, 15, 20, 25, 30).random()
+                val d2 = listOf(10, 20, 25).random()
+                val compoundOff = 100 - ((100 - d1) * (100 - d2) / 100.0).roundToInt()
+                val singleOff = (compoundOff + if (Random.nextBoolean()) gap else -gap).coerceIn(12, 65)
+                val finalSingleOff = if (singleOff == compoundOff) compoundOff + 2 else singleOff
+                val singleWins = finalSingleOff > compoundOff
+                val swap = Random.nextBoolean()
+                val textA = "$finalSingleOff% off once"
+                val textB = "$d1% off, then $d2% off remaining"
+                CrtTrap(
+                    categoryLabel = "COMPOUND DISCOUNT",
+                    prompt = "Which discount saves MORE money overall?",
+                    optionA = if (swap) textB else textA,
+                    optionB = if (swap) textA else textB,
+                    answerIsA = if (swap) !singleWins else singleWins,
+                    explanation = "Stacked $d1% + $d2% = $compoundOff% off vs $finalSingleOff% off",
                 )
             }
         }
@@ -172,19 +226,22 @@ private class SplitSelfController(
             progressLabel = "Trap $currentTrial / $totalTrials",
             progressFraction = (currentTrial - 1).coerceAtLeast(0).toFloat() / totalTrials.toFloat(),
             currentTier = staircase.currentTier,
-            accuracyPercent = (staircase.overallAccuracy * 100f).roundToInt(),
+            currentSkillLevel = staircase.skillLevel,
+            accuracyPercent = staircase.displayAccuracyPercent,
             statusHint = "Pause System 1 — compute the true ratio!",
         )
     }
 
     fun choose(isOptionA: Boolean) {
+        if (paused || finished) return
         val state = uiState.value
         val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - trialStartMs, baselineLatencyMs)
         val correct = isOptionA == state.trap.answerIsA
         if (correct) sensory.onHit() else sensory.onError()
+        val tierBefore = staircase.currentTier
         val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 7500L, floorMs = 2400L, halfLifeLevels = 5.5f)
-        staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt)
-        trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
+        staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt, weight = 1.25f)
+        trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, difficultyTier = tierBefore))
         uiState.value = state.copy(
             lastCorrect = correct,
             lastFeedback = if (correct) "Override! ${state.trap.explanation}" else "Trap caught you: ${state.trap.explanation}",
@@ -193,12 +250,14 @@ private class SplitSelfController(
     }
 
     private fun finishSession() {
+        finished = true
         _summary.value = GameSummary(
             gameId = GameId.SPLIT_SELF,
-            modeLabel = "Procedural System-1 Traps",
+            modeLabel = "Procedural CRT Traps",
             accuracy = staircase.overallAccuracy,
             medianRtMs = TelemetryCalculator.medianReactionTimeMs(trials),
             endTier = staircase.currentTier,
+            endSkillLevel = staircase.skillLevel,
             trials = trials.toList(),
             customMetricLabel = "System-2 Override Rate",
             customMetricValue = "${(staircase.overallAccuracy * 100f).roundToInt()}%",
@@ -218,11 +277,17 @@ class SplitSelfPlugin @Inject constructor() : BrainGamePlugin {
     )
 
     override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
-        val margin = if (skillLevel >= 4.5f) "Tight (±1–3%)" else "Clear (±4–8%)"
+        val band = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(3.0f, 6.0f, 9.0f), intArrayOf(0, 1, 2, 3))
+        val margin = when (band) {
+            0 -> "Clear (±5–8%)"
+            1 -> "Medium (±3–5%)"
+            2 -> "Tight (±2–3%)"
+            else -> "Razor (±1–2%)"
+        }
         val paceSec = DifficultyCurves.asymptoticDecayMs(skillLevel, 7500L, 2400L, 5.5f) / 1000f
         return listOf(
             ParameterStat("Ratio margin", margin),
-            ParameterStat("Target pace", "${"%.1f".format(paceSec)}s"),
+            ParameterStat("Target pace", String.format(Locale.US, "%.1fs", paceSec)),
         )
     }
 

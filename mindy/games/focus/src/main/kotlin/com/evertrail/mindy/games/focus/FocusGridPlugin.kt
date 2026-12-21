@@ -58,6 +58,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.util.Locale
 import javax.inject.Inject
 import kotlin.math.roundToInt
 
@@ -71,6 +72,7 @@ private data class FocusGridState(
     val errorNumber: Int? = null,
     val elapsedMs: Long = 0L,
     val liveIivScore: Int? = null,
+    val isParityMode: Boolean = false,
 )
 
 private class FocusGridController(
@@ -80,9 +82,13 @@ private class FocusGridController(
     private val baselineLatencyMs: Long,
 ) : GameController {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val isParityMode = modeId == "distractor"
     private val trials = mutableListOf<TrialEvent>()
     private var paused = false
     private var finished = false
+    private var pausedAtMs = 0L
+    private var pausedAccumMs = 0L
+    private var boardPausedAccumMs = 0L
     private var lastTapMs = 0L
     private var startMs = 0L
     private var boardStartMs = 0L
@@ -98,10 +104,17 @@ private class FocusGridController(
     private var gridDim: Int = currentGridDim()
     private val totalBoards: Int = if (gridDim >= 5) 1 else 2
 
-    private val _state = MutableStateFlow(FocusGridState(gridDim = gridDim, totalTargets = gridDim * gridDim, totalBoards = totalBoards))
+    private val _state = MutableStateFlow(
+        FocusGridState(
+            gridDim = gridDim,
+            totalTargets = gridDim * gridDim,
+            totalBoards = totalBoards,
+            isParityMode = isParityMode,
+        ),
+    )
     val state: StateFlow<FocusGridState> = _state.asStateFlow()
 
-    private val _hudState = MutableStateFlow(GameHudState(progressLabel = "0.0 s", currentTier = staircase.currentTier))
+    private val _hudState = MutableStateFlow(GameHudState(progressLabel = "0.0 s", currentTier = staircase.currentTier, currentSkillLevel = staircase.skillLevel))
     override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
 
     private val _summary = MutableStateFlow<GameSummary?>(null)
@@ -110,6 +123,10 @@ private class FocusGridController(
     override fun start() {
         paused = false
         finished = false
+        pausedAtMs = 0L
+        pausedAccumMs = 0L
+        boardPausedAccumMs = 0L
+        trials.clear()
         startMs = System.currentTimeMillis()
         lastTapMs = startMs
         generateBoard(1)
@@ -118,14 +135,14 @@ private class FocusGridController(
             while (!finished) {
                 delay(100L)
                 if (!paused) {
-                    val elapsed = (System.currentTimeMillis() - startMs).coerceAtLeast(0L)
+                    val elapsed = (System.currentTimeMillis() - startMs - pausedAccumMs).coerceAtLeast(0L)
                     _state.value = _state.value.copy(elapsedMs = elapsed)
                     val cur = _state.value
                     val doneCount = (cur.boardIndex - 1) * cur.totalTargets + (cur.nextTarget - 1)
                     val maxCount = totalBoards * cur.totalTargets
                     val acc = if (trials.isEmpty()) 100 else ((trials.count { it.isCorrect }.toFloat() / trials.size) * 100f).roundToInt()
                     _hudState.value = GameHudState(
-                        progressLabel = "%.1f s".format(elapsed / 1000f),
+                        progressLabel = String.format(Locale.US, "%.1f s", elapsed / 1000f),
                         progressFraction = (doneCount.toFloat() / maxCount).coerceIn(0f, 1f),
                         currentTier = staircase.currentTier,
                         currentSkillLevel = staircase.skillLevel,
@@ -137,11 +154,16 @@ private class FocusGridController(
     }
 
     override fun pause() {
+        if (paused || finished) return
         paused = true
+        pausedAtMs = System.currentTimeMillis()
     }
 
     override fun resume() {
-        if (finished) return
+        if (finished || !paused) return
+        val delta = (System.currentTimeMillis() - pausedAtMs).coerceAtLeast(0L)
+        pausedAccumMs += delta
+        boardPausedAccumMs += delta
         paused = false
         lastTapMs = System.currentTimeMillis()
     }
@@ -155,6 +177,7 @@ private class FocusGridController(
     private fun generateBoard(boardNum: Int) {
         gridDim = currentGridDim()
         boardErrors = 0
+        boardPausedAccumMs = 0L
         boardStartMs = System.currentTimeMillis()
         val total = gridDim * gridDim
         val nums = (1..total).shuffled()
@@ -165,6 +188,7 @@ private class FocusGridController(
             totalTargets = total,
             boardIndex = boardNum,
             errorNumber = null,
+            isParityMode = isParityMode,
         )
     }
 
@@ -173,7 +197,7 @@ private class FocusGridController(
         val cur = _state.value
         if (num < cur.nextTarget) return
         val now = System.currentTimeMillis()
-        val rt = (now - lastTapMs - baselineLatencyMs).coerceAtLeast(90L)
+        val rt = sensory.calibrator.normalizeReactionTime(now - lastTapMs, baselineLatencyMs)
 
         if (num == cur.nextTarget) {
             lastTapMs = now
@@ -188,18 +212,18 @@ private class FocusGridController(
             )
             val iiv = TelemetryCalculator.computeFocusStability(trials)
             if (num >= cur.totalTargets) {
-                val avgCellRt = ((now - boardStartMs).coerceAtLeast(300L) / cur.totalTargets.coerceAtLeast(1))
+                val activeBoardMs = (now - boardStartMs - boardPausedAccumMs).coerceAtLeast(300L)
+                val avgCellRt = activeBoardMs / cur.totalTargets.coerceAtLeast(1)
                 val targetCellRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 1350L, floorMs = 420L, halfLifeLevels = 5.5f)
-                val cleanBoard = boardErrors <= 1
-                // Score once per completed board (with appropriate weight) so a single board doesn't inflate tiers
-                repeat(if (cleanBoard) 2 else 1) {
-                    staircase.recordTrial(
-                        isCorrect = cleanBoard,
-                        reactionTimeMs = avgCellRt,
-                        targetRtMs = targetCellRt,
-                        weight = if (totalBoards == 1) 1.8f else 1.3f,
-                    )
-                }
+                val boardAcc = cur.totalTargets.toFloat() / (cur.totalTargets + boardErrors).toFloat().coerceAtLeast(1f)
+                staircase.recordSessionResult(
+                    scoreRatio = boardAcc,
+                    targetEquilibrium = 0.88f,
+                    reactionTimeMs = avgCellRt,
+                    targetRtMs = targetCellRt,
+                    maxGain = if (totalBoards == 1) 1.0f else 0.60f,
+                    maxLoss = if (totalBoards == 1) 0.70f else 0.45f,
+                )
                 if (cur.boardIndex >= totalBoards) {
                     _state.value = cur.copy(nextTarget = num + 1, liveIivScore = iiv)
                     finishSession()
@@ -217,7 +241,7 @@ private class FocusGridController(
                 TrialEvent(
                     isCorrect = false,
                     reactionTimeMs = rt,
-                    isLureTrial = modeId == "distractor",
+                    isLureTrial = isParityMode,
                     difficultyTier = staircase.currentTier,
                     timestampMs = now,
                 ),
@@ -235,11 +259,11 @@ private class FocusGridController(
     private fun finishSession() {
         finished = true
         timerJob?.cancel()
-        val elapsed = (System.currentTimeMillis() - startMs).coerceAtLeast(0L)
+        val elapsed = (System.currentTimeMillis() - startMs - pausedAccumMs).coerceAtLeast(0L)
         val median = TelemetryCalculator.medianReactionTimeMs(trials)
         val acc = if (trials.isEmpty()) 0f else trials.count { it.isCorrect }.toFloat() / trials.size.toFloat()
         _hudState.value = GameHudState(
-            progressLabel = "%.1f s".format(elapsed / 1000f),
+            progressLabel = String.format(Locale.US, "%.1f s", elapsed / 1000f),
             progressFraction = 1f,
             currentTier = staircase.currentTier,
             currentSkillLevel = staircase.skillLevel,
@@ -248,13 +272,14 @@ private class FocusGridController(
         )
         _summary.value = GameSummary(
             gameId = GameId.FOCUS_GRID,
-            modeLabel = if (modeId == "distractor") "Contrast Filter" else "Schulte Scan",
+            modeLabel = if (isParityMode) "Parity Filter" else "Schulte Scan",
             accuracy = acc,
             medianRtMs = median,
             endTier = staircase.currentTier,
+            endSkillLevel = staircase.skillLevel,
             trials = trials.toList(),
             customMetricLabel = "TOTAL SCAN TIME",
-            customMetricValue = "%.1f s".format(elapsed / 1000f),
+            customMetricValue = String.format(Locale.US, "%.1f s", elapsed / 1000f),
         )
     }
 }
@@ -264,6 +289,7 @@ class FocusGridPlugin @Inject constructor() : BrainGamePlugin {
     override val title: String = "Focus Grid"
     override val category: CognitiveCategory = CognitiveCategory.FOCUS
     override val accentColor: Color = MindyColors.FocusSky
+    override val defaultWarmupTrials: Int = 0
     override val instructionSummary: String =
         "Hold a soft gaze near the center fixation ring and tap the numbers strictly in ascending order (1 → 2 → 3 → …) using peripheral vision."
     override val modes: List<GameModeOption> = listOf(
@@ -274,9 +300,11 @@ class FocusGridPlugin @Inject constructor() : BrainGamePlugin {
     override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
         val dim = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(2.5f, 5.5f, 9.0f), intArrayOf(3, 4, 5, 6))
         val pace = DifficultyCurves.asymptoticDecayMs(skillLevel, 1350L, 420L, 5.5f)
+        val modeLabel = if (modeId == "distractor") "Parity tint" else "Clean"
         return listOf(
             ParameterStat("Grid", "${dim}×$dim"),
             ParameterStat("Target pace", "$pace ms/cell"),
+            ParameterStat("Contrast", modeLabel),
         )
     }
 
@@ -384,11 +412,18 @@ class FocusGridPlugin @Inject constructor() : BrainGamePlugin {
                                 color = when {
                                     isError -> palette.signalCoral.copy(alpha = 0.16f)
                                     isCleared -> palette.canvasDeep
+                                    state.isParityMode && num % 2 == 0 -> palette.focusSky.copy(alpha = 0.08f)
+                                    state.isParityMode && num % 2 == 1 -> palette.accent.copy(alpha = 0.06f)
                                     else -> palette.surfaceCard
                                 },
                                 border = BorderStroke(
                                     width = if (isError) 1.5.dp else 1.dp,
-                                    color = if (isError) palette.signalCoral else palette.hairline,
+                                    color = when {
+                                        isError -> palette.signalCoral
+                                        !isCleared && state.isParityMode && num % 2 == 0 -> palette.focusSky.copy(alpha = 0.28f)
+                                        !isCleared && state.isParityMode && num % 2 == 1 -> palette.accent.copy(alpha = 0.24f)
+                                        else -> palette.hairline
+                                    },
                                 ),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
@@ -404,7 +439,12 @@ class FocusGridPlugin @Inject constructor() : BrainGamePlugin {
                                         text = if (num > 0) num.toString() else "",
                                         fontFamily = MindyDisplayFont,
                                         fontWeight = FontWeight.SemiBold,
-                                        fontSize = if (state.gridDim == 5) 18.sp else 22.sp,
+                                        fontSize = when (state.gridDim) {
+                                            3 -> 24.sp
+                                            4 -> 22.sp
+                                            5 -> 18.sp
+                                            else -> 15.sp
+                                        },
                                         color = when {
                                             isError -> palette.signalCoral
                                             isCleared -> palette.textMuted.copy(alpha = 0.38f)

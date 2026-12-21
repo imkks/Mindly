@@ -49,8 +49,10 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.Locale
 import javax.inject.Inject
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -64,6 +66,8 @@ private data class RotateUiState(
     val optionBArm: List<Vec3> = emptyList(),
     val optionAYawDeg: Float = 90f,
     val optionBYawDeg: Float = 90f,
+    val optionAPitchDeg: Float = 22f,
+    val optionBPitchDeg: Float = 22f,
     val answerIsA: Boolean = true,
     val lastFeedback: String = "",
     val lastCorrect: Boolean? = null,
@@ -75,8 +79,7 @@ private class RotateSolve3DController(
     private val baselineLatencyMs: Long,
 ) : GameController {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val chiralArms = listOf(
-        // Handed 3D Shepard-Metzler elbow sculptures (x, y, z) — non-superimposable with their x-mirror!
+    private val fallbackArms = listOf(
         listOf(Vec3(-1f, -1f, 0f), Vec3(0f, -1f, 0f), Vec3(0f, 1f, 0f), Vec3(1f, 1f, 0f), Vec3(1f, 1f, 1.3f)),
         listOf(Vec3(-1f, 0f, -1f), Vec3(0f, 0f, -1f), Vec3(0f, 0f, 1f), Vec3(0f, 1.2f, 1f), Vec3(1.1f, 1.2f, 1f)),
         listOf(Vec3(0f, -1.2f, 0f), Vec3(0f, 0.2f, 0f), Vec3(1.2f, 0.2f, 0f), Vec3(1.2f, 0.2f, 1.2f), Vec3(1.2f, 1.1f, 1.2f)),
@@ -84,9 +87,13 @@ private class RotateSolve3DController(
     private val totalTrials = 8
     private var currentTrial = 0
     private var startMs = 0L
+    private var pauseStartMs = 0L
+    private var pausedAccumMs = 0L
+    private var isPaused = false
+    private var finished = false
     private val trials = mutableListOf<TrialEvent>()
 
-    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier))
+    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier, currentSkillLevel = staircase.skillLevel))
     override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
 
     private val _summary = MutableStateFlow<GameSummary?>(null)
@@ -96,35 +103,124 @@ private class RotateSolve3DController(
 
     override fun start() {
         currentTrial = 0
+        isPaused = false
+        finished = false
+        pauseStartMs = 0L
+        pausedAccumMs = 0L
         trials.clear()
         nextPuzzle()
     }
 
-    override fun pause() {}
-    override fun resume() { startMs = System.currentTimeMillis() }
-    override fun stop() { scope.cancel() }
+    override fun pause() {
+        if (isPaused || finished) return
+        isPaused = true
+        pauseStartMs = System.currentTimeMillis()
+    }
+
+    override fun resume() {
+        if (!isPaused || finished) return
+        isPaused = false
+        if (pauseStartMs > 0L) {
+            pausedAccumMs += (System.currentTimeMillis() - pauseStartMs).coerceAtLeast(0L)
+            pauseStartMs = 0L
+        }
+    }
+
+    override fun stop() {
+        finished = true
+        scope.cancel()
+    }
 
     private fun mirrorX(arm: List<Vec3>): List<Vec3> = arm.map { Vec3(-it.x, it.y, it.z) }
 
+    private fun isChiral(pts: List<Vec3>): Boolean {
+        val dirs = mutableListOf<Triple<Int, Int, Int>>()
+        for (i in 0 until pts.size - 1) {
+            val dx = (pts[i + 1].x - pts[i].x).roundToInt()
+            val dy = (pts[i + 1].y - pts[i].y).roundToInt()
+            val dz = (pts[i + 1].z - pts[i].z).roundToInt()
+            val d = Triple(dx, dy, dz)
+            if (dirs.isEmpty() || dirs.last() != d) dirs.add(d)
+        }
+        // Scan consecutive 3-direction triples for nonzero scalar triple product (true handedness!)
+        for (i in 0 until dirs.size - 2) {
+            val a = dirs[i]; val b = dirs[i + 1]; val c = dirs[i + 2]
+            val cx = b.second * c.third - b.third * c.second
+            val cy = b.third * c.first - b.first * c.third
+            val cz = b.first * c.second - b.second * c.first
+            val det = a.first * cx + a.second * cy + a.third * cz
+            if (abs(det) > 0) return true
+        }
+        return false
+    }
+
+    private fun generateChiralArm(nodeCount: Int): List<Vec3> {
+        val steps = listOf(
+            Triple(1, 0, 0), Triple(-1, 0, 0),
+            Triple(0, 1, 0), Triple(0, -1, 0),
+            Triple(0, 0, 1), Triple(0, 0, -1),
+        )
+        repeat(80) {
+            val visited = linkedSetOf(Triple(0, 0, 0))
+            var cur = Triple(0, 0, 0)
+            var lastAxis = -1
+            while (visited.size < nodeCount) {
+                val options = steps.filterIndexed { idx, s ->
+                    val axis = idx / 2
+                    val next = Triple(cur.first + s.first, cur.second + s.second, cur.third + s.third)
+                    axis != lastAxis && next !in visited
+                }
+                if (options.isEmpty()) break
+                val chosen = options.random()
+                lastAxis = steps.indexOf(chosen) / 2
+                cur = Triple(cur.first + chosen.first, cur.second + chosen.second, cur.third + chosen.third)
+                visited.add(cur)
+            }
+            if (visited.size == nodeCount) {
+                val xs = visited.map { it.first }
+                val ys = visited.map { it.second }
+                val zs = visited.map { it.third }
+                val cx = (xs.min() + xs.max()) / 2f
+                val cy = (ys.min() + ys.max()) / 2f
+                val cz = (zs.min() + zs.max()) / 2f
+                val centered = visited.map { Vec3((it.first - cx) * 0.9f, (it.second - cy) * 0.9f, (it.third - cz) * 0.9f) }
+                if (xs.distinct().size >= 2 && ys.distinct().size >= 2 && zs.distinct().size >= 2 && isChiral(visited.map { Vec3(it.first.toFloat(), it.second.toFloat(), it.third.toFloat()) })) {
+                    return centered
+                }
+            }
+        }
+        return fallbackArms.random()
+    }
+
     private fun nextPuzzle() {
+        if (finished) return
         if (currentTrial >= totalTrials) {
             finishSession()
             return
         }
         currentTrial++
         val skill = staircase.effectiveSkillLevel
-        val base = chiralArms.random()
+        val nodes = when {
+            skill < 4.5f -> 5
+            skill < 8.0f -> 6
+            else -> 7
+        }
+        val base = generateChiralArm(nodes)
         val mirror = mirrorX(base)
-        // Start with gentler 40°–65° rotations at Lvl 1, expanding to disorienting 120°–235° rotations at high tiers!
+        // Applied relative to the reference yaw (22°) so small angles are genuinely close and high angles disorient!
         val anglePool = when {
             skill < 2.2f -> listOf(40f, 55f, 65f)
             skill < 5.0f -> listOf(75f, 105f, 125f)
             skill < 8.0f -> listOf(120f, 150f, 195f)
             else -> listOf(145f, 175f, 210f, 235f)
         }
-        val rotYaw = anglePool.random()
+        val sign = if (Random.nextBoolean()) 1f else -1f
+        val rotYaw = 22f + anglePool.random() * sign
         val decYaw = if (skill >= 5.5f) (rotYaw + listOf(-25f, 25f).random()) else rotYaw
+        val basePitch = if (skill >= 6.0f) listOf(12f, 24f, 34f, -14f).random() else 22f
+        val decPitch = if (skill >= 6.0f) (basePitch + listOf(-10f, 10f).random()).coerceIn(-22f, 40f) else basePitch
         val answerIsA = Random.nextBoolean()
+        pausedAccumMs = 0L
         startMs = System.currentTimeMillis()
         uiState.value = RotateUiState(
             baseArm = base,
@@ -132,6 +228,8 @@ private class RotateSolve3DController(
             optionBArm = if (answerIsA) mirror else base,
             optionAYawDeg = if (answerIsA) rotYaw else decYaw,
             optionBYawDeg = if (answerIsA) decYaw else rotYaw,
+            optionAPitchDeg = if (answerIsA) basePitch else decPitch,
+            optionBPitchDeg = if (answerIsA) decPitch else basePitch,
             answerIsA = answerIsA,
             lastFeedback = uiState.value.lastFeedback,
             lastCorrect = uiState.value.lastCorrect,
@@ -140,19 +238,23 @@ private class RotateSolve3DController(
             progressLabel = "Model $currentTrial / $totalTrials",
             progressFraction = (currentTrial - 1).coerceAtLeast(0).toFloat() / totalTrials.toFloat(),
             currentTier = staircase.currentTier,
-            accuracyPercent = (staircase.overallAccuracy * 100f).roundToInt(),
+            currentSkillLevel = staircase.skillLevel,
+            accuracyPercent = staircase.displayAccuracyPercent,
             statusHint = "Which sculpture is the TRUE rotated copy (not mirrored)?",
         )
     }
 
     fun pick(isOptionA: Boolean) {
+        if (isPaused || finished) return
         val state = uiState.value
-        val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - startMs, baselineLatencyMs)
+        val rawRt = (System.currentTimeMillis() - startMs - pausedAccumMs).coerceAtLeast(150L)
+        val rt = sensory.calibrator.normalizeReactionTime(rawRt, baselineLatencyMs)
         val correct = isOptionA == state.answerIsA
         if (correct) sensory.onHit() else sensory.onError()
+        val preTier = staircase.currentTier
         val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 7000L, floorMs = 2000L, halfLifeLevels = 5.5f)
-        staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt, weight = 1.25f)
-        trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
+        staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt, weight = 1.7f)
+        trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, difficultyTier = preTier))
         uiState.value = state.copy(
             lastCorrect = correct,
             lastFeedback = if (correct) "Exact 3D match!" else "That was the mirror enantiomorph!",
@@ -161,12 +263,14 @@ private class RotateSolve3DController(
     }
 
     private fun finishSession() {
+        finished = true
         _summary.value = GameSummary(
             gameId = GameId.ROTATE_SOLVE_3D,
-            modeLabel = "3D Wireframe Rotation",
+            modeLabel = "Mental Rotation",
             accuracy = staircase.overallAccuracy,
             medianRtMs = TelemetryCalculator.medianReactionTimeMs(trials),
             endTier = staircase.currentTier,
+            endSkillLevel = staircase.skillLevel,
             trials = trials.toList(),
             customMetricLabel = "True Rotations Caught",
             customMetricValue = "${trials.count { it.isCorrect }} / $totalTrials",
@@ -185,7 +289,14 @@ class RotateSolve3DPlugin @Inject constructor() : BrainGamePlugin {
         GameModeOption("mental", "Mental Rotation", "Shepard–Metzler 3D wireframe enantiomorph test."),
     )
 
+    override val defaultWarmupTrials: Int get() = 1
+
     override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
+        val nodes = when {
+            skillLevel < 4.5f -> 5
+            skillLevel < 8.0f -> 6
+            else -> 7
+        }
         val rotRange = when {
             skillLevel < 2.2f -> "40°–65°"
             skillLevel < 5.0f -> "75°–125°"
@@ -194,8 +305,9 @@ class RotateSolve3DPlugin @Inject constructor() : BrainGamePlugin {
         }
         val paceSec = DifficultyCurves.asymptoticDecayMs(skillLevel, 7000L, 2000L, 5.5f) / 1000f
         return listOf(
+            ParameterStat("Joints", "$nodes nodes"),
             ParameterStat("Rotation", rotRange),
-            ParameterStat("Target pace", "${"%.1f".format(paceSec)}s"),
+            ParameterStat("Target pace", "${String.format(Locale.US, "%.1f", paceSec)}s"),
         )
     }
 
@@ -267,8 +379,11 @@ class RotateSolve3DPlugin @Inject constructor() : BrainGamePlugin {
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                listOf(Triple("A", state.optionAArm, state.optionAYawDeg) to true, Triple("B", state.optionBArm, state.optionBYawDeg) to false)
-                    .forEach { (info, isA) ->
+                listOf(
+                    Triple("A", state.optionAArm, state.optionAYawDeg) to (true to state.optionAPitchDeg),
+                    Triple("B", state.optionBArm, state.optionBYawDeg) to (false to state.optionBPitchDeg),
+                ).forEach { (info, meta) ->
+                        val (isA, pitchDeg) = meta
                         MachinedTouchPad(
                             accentColor = MindyColors.SpeedCyan,
                             onClick = { ctrl.pick(isA) },
@@ -284,7 +399,7 @@ class RotateSolve3DPlugin @Inject constructor() : BrainGamePlugin {
                                     .padding(8.dp),
                             ) {
                                 Text(info.first, style = MaterialTheme.typography.labelSmall, color = MindyColors.SpeedCyan)
-                                WireframeArmCanvas(info.second, yawDeg = info.third, pitchDeg = 22f, color = MindyColors.SpeedCyan)
+                                WireframeArmCanvas(info.second, yawDeg = info.third, pitchDeg = pitchDeg, color = MindyColors.SpeedCyan)
                             }
                         }
                     }

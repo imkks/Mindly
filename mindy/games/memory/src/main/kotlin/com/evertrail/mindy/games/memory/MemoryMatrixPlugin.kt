@@ -64,6 +64,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.util.Locale
 import javax.inject.Inject
 import kotlin.math.roundToInt
 
@@ -96,11 +97,14 @@ private class MemoryMatrixController(
     private var finished = false
     private var trialJob: Job? = null
     private var recallStartMs = 0L
+    private var pauseStartMs = 0L
+    private var pausedAccumMs = 0L
+    private var peakRecalledSpan = 0
 
     private val _state = MutableStateFlow(MemoryMatrixState(totalTrials = totalTrials))
     val state: StateFlow<MemoryMatrixState> = _state.asStateFlow()
 
-    private val _hudState = MutableStateFlow(GameHudState(progressLabel = "Trial 1 / $totalTrials", currentTier = staircase.currentTier))
+    private val _hudState = MutableStateFlow(GameHudState(progressLabel = "Trial 1 / $totalTrials", currentTier = staircase.currentTier, currentSkillLevel = staircase.skillLevel))
     override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
 
     private val _summary = MutableStateFlow<GameSummary?>(null)
@@ -109,16 +113,28 @@ private class MemoryMatrixController(
     override fun start() {
         paused = false
         finished = false
+        pauseStartMs = 0L
+        pausedAccumMs = 0L
+        peakRecalledSpan = 0
+        trials.clear()
         runTrial(1)
     }
 
     override fun pause() {
+        if (paused || finished) return
         paused = true
+        pauseStartMs = System.currentTimeMillis()
     }
 
     override fun resume() {
-        if (finished) return
+        if (!paused || finished) return
         paused = false
+        if (pauseStartMs > 0L) {
+            if (_state.value.phase == MatrixPhase.RECALL) {
+                pausedAccumMs += (System.currentTimeMillis() - pauseStartMs).coerceAtLeast(0L)
+            }
+            pauseStartMs = 0L
+        }
     }
 
     override fun stop() {
@@ -175,9 +191,14 @@ private class MemoryMatrixController(
             if (finished) return@launch
 
             _state.value = _state.value.copy(phase = MatrixPhase.MASK)
-            delay(360L)
+            var maskLeft = 360L
+            while (maskLeft > 0L && !finished) {
+                delay(60L)
+                if (!paused) maskLeft = (maskLeft - 60L).coerceAtLeast(0L)
+            }
             if (finished) return@launch
 
+            pausedAccumMs = 0L
             recallStartMs = System.currentTimeMillis()
             _state.value = _state.value.copy(phase = MatrixPhase.RECALL)
         }
@@ -206,18 +227,23 @@ private class MemoryMatrixController(
 
     private fun completeTrial(correct: Boolean, selected: Set<Int>, isLure: Boolean) {
         val now = System.currentTimeMillis()
-        val rt = (now - recallStartMs - baselineLatencyMs).coerceAtLeast(120L)
+        val rawRt = (now - recallStartMs - pausedAccumMs).coerceAtLeast(120L)
+        val rt = sensory.calibrator.normalizeReactionTime(rawRt, baselineLatencyMs)
+        val cur = _state.value
+        if (correct && cur.spanCount > peakRecalledSpan) {
+            peakRecalledSpan = cur.spanCount
+        }
+        val preTier = staircase.currentTier
         staircase.recordTrial(correct)
         trials.add(
             TrialEvent(
                 isCorrect = correct,
                 reactionTimeMs = rt,
                 isLureTrial = isLure,
-                difficultyTier = staircase.currentTier,
+                difficultyTier = preTier,
                 timestampMs = now,
             ),
         )
-        val cur = _state.value
         _state.value = cur.copy(
             phase = MatrixPhase.FEEDBACK,
             selected = selected,
@@ -225,8 +251,13 @@ private class MemoryMatrixController(
         )
         pushHud(cur.trial)
 
-        scope.launch {
-            delay(700L)
+        trialJob?.cancel()
+        trialJob = scope.launch {
+            var fbLeft = 700L
+            while (fbLeft > 0L && !finished) {
+                delay(70L)
+                if (!paused) fbLeft = (fbLeft - 70L).coerceAtLeast(0L)
+            }
             if (finished) return@launch
             if (cur.trial >= totalTrials) {
                 finishSession()
@@ -237,12 +268,12 @@ private class MemoryMatrixController(
     }
 
     private fun pushHud(trialNum: Int) {
-        val acc = if (trials.isEmpty()) 100 else (staircase.overallAccuracy * 100f).roundToInt()
         _hudState.value = GameHudState(
             progressLabel = "Trial $trialNum / $totalTrials",
             progressFraction = ((trialNum - 1).toFloat() / totalTrials).coerceIn(0f, 1f),
             currentTier = staircase.currentTier,
-            accuracyPercent = acc,
+            currentSkillLevel = staircase.skillLevel,
+            accuracyPercent = staircase.displayAccuracyPercent,
         )
     }
 
@@ -254,6 +285,7 @@ private class MemoryMatrixController(
             progressLabel = "Complete",
             progressFraction = 1f,
             currentTier = staircase.currentTier,
+            currentSkillLevel = staircase.skillLevel,
             accuracyPercent = (acc * 100f).roundToInt(),
             isFinished = true,
         )
@@ -263,9 +295,10 @@ private class MemoryMatrixController(
             accuracy = acc,
             medianRtMs = median,
             endTier = staircase.currentTier,
+            endSkillLevel = staircase.skillLevel,
             trials = trials.toList(),
             customMetricLabel = "PEAK SPAN",
-            customMetricValue = "${_state.value.spanCount} tiles",
+            customMetricValue = if (peakRecalledSpan > 0) "$peakRecalledSpan tiles" else "—",
         )
     }
 }
@@ -289,10 +322,17 @@ class MemoryMatrixPlugin @Inject constructor() : BrainGamePlugin {
             floatArrayOf(2.0f, 3.3f, 4.6f, 6.0f, 7.4f, 8.8f, 10.2f, 12.0f),
             intArrayOf(3, 4, 5, 6, 7, 8, 9, 10, 11),
         ).coerceIn(3, (dim * dim) / 2)
+        val useDecoys = modeId == "gating" || skillLevel >= 3.0f
+        val decoyCount = if (useDecoys) {
+            DifficultyCurves.bandedInt(skillLevel, floatArrayOf(4.0f, 7.0f, 10.0f), intArrayOf(1, 2, 3, 4))
+        } else {
+            0
+        }
         val encodeMs = DifficultyCurves.asymptoticDecayMs(skillLevel, 2200L, 750L, 5.5f)
         return listOf(
             ParameterStat("Grid", "${dim}×$dim"),
             ParameterStat("Span", "$span tiles"),
+            ParameterStat("Decoys", if (decoyCount > 0) "$decoyCount" else "Off"),
             ParameterStat("Encode", "$encodeMs ms"),
         )
     }
@@ -343,7 +383,7 @@ class MemoryMatrixPlugin @Inject constructor() : BrainGamePlugin {
             // Phase Status Pill
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val (dotColor, statusText) = when (state.phase) {
-                    MatrixPhase.ENCODE -> palette.memoryViolet to "ENCODE PATTERN · %.1fs".format(state.encodeSecondsLeft)
+                    MatrixPhase.ENCODE -> palette.memoryViolet to "ENCODE PATTERN · ${String.format(Locale.US, "%.1f", state.encodeSecondsLeft)}s"
                     MatrixPhase.MASK -> palette.textMuted to "HOLD PATTERN"
                     MatrixPhase.RECALL -> palette.memoryViolet to "RECALL · ${state.selected.size} / ${state.targets.size}"
                     MatrixPhase.FEEDBACK -> {

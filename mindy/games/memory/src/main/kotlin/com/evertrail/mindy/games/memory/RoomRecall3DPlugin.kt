@@ -1,6 +1,7 @@
 package com.evertrail.mindy.games.memory
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -48,6 +49,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.util.Locale
 import javax.inject.Inject
 import kotlin.math.PI
 import kotlin.math.roundToInt
@@ -72,6 +74,9 @@ private class RoomRecall3DController(
     private val totalRounds = 6
     private var currentRound = 0
     private var isPaused = false
+    private var finished = false
+    private var pauseStartMs = 0L
+    private var pausedAccumMs = 0L
     private var job: Job? = null
     private var recallStartMs = 0L
     private val trials = mutableListOf<TrialEvent>()
@@ -79,7 +84,7 @@ private class RoomRecall3DController(
     private var lastOrigin = Offset.Zero
     private var currentYawRad = 0f
 
-    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier))
+    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier, currentSkillLevel = staircase.skillLevel))
     override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
 
     private val _summary = MutableStateFlow<GameSummary?>(null)
@@ -89,22 +94,38 @@ private class RoomRecall3DController(
 
     override fun start() {
         currentRound = 0
+        isPaused = false
+        finished = false
+        pauseStartMs = 0L
+        pausedAccumMs = 0L
         trials.clear()
         nextRound()
     }
 
     override fun pause() {
+        if (isPaused || finished) return
         isPaused = true
+        pauseStartMs = System.currentTimeMillis()
         job?.cancel()
     }
 
     override fun resume() {
-        if (!isPaused) return
+        if (!isPaused || finished) return
         isPaused = false
-        if (uiState.value.phase != RoomPhase.RECALL) nextRound()
+        val delta = if (pauseStartMs > 0L) (System.currentTimeMillis() - pauseStartMs).coerceAtLeast(0L) else 0L
+        pauseStartMs = 0L
+        when (uiState.value.phase) {
+            RoomPhase.RECALL -> pausedAccumMs += delta
+            RoomPhase.FEEDBACK -> nextRound()
+            RoomPhase.STUDY, RoomPhase.ROTATE -> {
+                currentRound = (currentRound - 1).coerceAtLeast(0)
+                nextRound()
+            }
+        }
     }
 
     override fun stop() {
+        finished = true
         job?.cancel()
         scope.cancel()
     }
@@ -116,7 +137,7 @@ private class RoomRecall3DController(
     }
 
     private fun nextRound() {
-        if (isPaused) return
+        if (isPaused || finished) return
         if (currentRound >= totalRounds) {
             finishSession()
             return
@@ -136,6 +157,7 @@ private class RoomRecall3DController(
             else -> listOf(90, 180, 270).random()
         }
         val startYaw = 38f
+        pausedAccumMs = 0L
 
         uiState.value = RoomUiState(
             phase = RoomPhase.STUDY,
@@ -150,6 +172,7 @@ private class RoomRecall3DController(
         job?.cancel()
         job = scope.launch {
             delay(studyMs)
+            if (isPaused || finished) return@launch
             sensory.onRuleShift()
             uiState.value = uiState.value.copy(
                 phase = RoomPhase.ROTATE,
@@ -157,7 +180,9 @@ private class RoomRecall3DController(
             )
             updateHud("Rotating chamber ${deltaDeg}°…")
             delay(1150L)
+            if (isPaused || finished) return@launch
             recallStartMs = System.currentTimeMillis()
+            pausedAccumMs = 0L
             uiState.value = uiState.value.copy(phase = RoomPhase.RECALL)
             updateHud("Tap the $count landmark floor tiles from this new angle")
         }
@@ -165,26 +190,30 @@ private class RoomRecall3DController(
 
     fun handleTap(tap: Offset) {
         val state = uiState.value
-        if (state.phase != RoomPhase.RECALL || isPaused) return
+        if (state.phase != RoomPhase.RECALL || isPaused || finished) return
         val tile = IsometricProjection.pickFloorTile(tap, state.gridSize, currentYawRad, lastScale, lastOrigin) ?: return
         val nextSel = if (tile in state.selectedTiles) state.selectedTiles - tile else state.selectedTiles + tile
-        sensory.haptics.rhythmPulse()
         uiState.value = state.copy(selectedTiles = nextSel)
 
         if (nextSel.size == state.targetTiles.size) {
             val hits = nextSel.count { it in state.targetTiles }
             val perfect = hits == state.targetTiles.size
-            val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - recallStartMs, baselineLatencyMs)
+            val rawRt = (System.currentTimeMillis() - recallStartMs - pausedAccumMs).coerceAtLeast(150L)
+            val rt = sensory.calibrator.normalizeReactionTime(rawRt, baselineLatencyMs)
             if (perfect) sensory.onHit() else sensory.onError()
+            val preTier = staircase.currentTier
             staircase.recordTrial(perfect, weight = 1.4f)
-            trials.add(TrialEvent(isCorrect = perfect, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
+            trials.add(TrialEvent(isCorrect = perfect, reactionTimeMs = rt, difficultyTier = preTier))
             uiState.value = uiState.value.copy(phase = RoomPhase.FEEDBACK, selectedTiles = nextSel)
             updateHud(if (perfect) "Allocentric lock!" else "Got $hits / ${state.targetTiles.size} after ${state.rotationDeltaDeg}° turn")
             job?.cancel()
             job = scope.launch {
                 delay(1200L)
+                if (isPaused || finished) return@launch
                 nextRound()
             }
+        } else {
+            sensory.haptics.rhythmPulse()
         }
     }
 
@@ -193,18 +222,21 @@ private class RoomRecall3DController(
             progressLabel = "Chamber $currentRound / $totalRounds",
             progressFraction = (currentRound - 1).coerceAtLeast(0).toFloat() / totalRounds.toFloat(),
             currentTier = staircase.currentTier,
-            accuracyPercent = (staircase.overallAccuracy * 100f).roundToInt(),
+            currentSkillLevel = staircase.skillLevel,
+            accuracyPercent = staircase.displayAccuracyPercent,
             statusHint = hint,
         )
     }
 
     private fun finishSession() {
+        finished = true
         _summary.value = GameSummary(
             gameId = GameId.ROOM_RECALL_3D,
-            modeLabel = "Rotating 2.5D Chamber",
+            modeLabel = "Allocentric 2.5D",
             accuracy = staircase.overallAccuracy,
             medianRtMs = TelemetryCalculator.medianReactionTimeMs(trials),
             endTier = staircase.currentTier,
+            endSkillLevel = staircase.skillLevel,
             trials = trials.toList(),
             customMetricLabel = "Allocentric Accuracy",
             customMetricValue = "${(staircase.overallAccuracy * 100f).roundToInt()}%",
@@ -217,8 +249,9 @@ class RoomRecall3DPlugin @Inject constructor() : BrainGamePlugin {
     override val title = "Room Recall 3D"
     override val category = CognitiveCategory.MEMORY
     override val accentColor = MindyColors.MemoryAmber
+    override val defaultWarmupTrials: Int get() = 1
     override val instructionSummary =
-        "Study the amber landmarks inside the 2.5D isometric blueprint room. Then the chamber rotates 90°–180° — tap where each landmark sits from the new viewpoint!"
+        "Study the amber landmarks inside the 2.5D isometric blueprint room. Then the chamber rotates 90°–270° — tap where each landmark sits from the new viewpoint!"
     override val modes = listOf(
         GameModeOption("isometric", "Allocentric 2.5D", "Rotating wireframe chamber built natively on Compose Canvas."),
     )
@@ -230,7 +263,7 @@ class RoomRecall3DPlugin @Inject constructor() : BrainGamePlugin {
         return listOf(
             ParameterStat("Room", "${size}×$size"),
             ParameterStat("Landmarks", "$count"),
-            ParameterStat("Study time", "${"%.1f".format(studySec)}s"),
+            ParameterStat("Study time", "${String.format(Locale.US, "%.1f", studySec)}s"),
         )
     }
 
@@ -267,7 +300,7 @@ class RoomRecall3DPlugin @Inject constructor() : BrainGamePlugin {
         val state by ctrl.uiState.collectAsState()
         val animatedYawDeg by animateFloatAsState(
             targetValue = state.targetYawDeg,
-            animationSpec = spring(dampingRatio = 0.82f, stiffness = 95f),
+            animationSpec = if (state.phase == RoomPhase.ROTATE) spring(dampingRatio = 0.82f, stiffness = 95f) else snap(),
             label = "roomYaw",
         )
         val yawRad = (animatedYawDeg * PI / 180.0).toFloat()

@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -76,14 +77,17 @@ private class InhibitGateController(
     private val totalTrials = if (isSart) 24 else 20
     private var currentTrial = 0
     private var isPaused = false
+    private var finished = false
     private var job: Job? = null
     private var trialStartMs = 0L
     private var responded = false
     private var isStopTrial = false
+    private var stopTrialsSoFar = 0
+    private var scheduledStopIndices: Set<Int> = emptySet()
     private var currentSsdMs = (staircase.customStateFloat?.toLong() ?: 160L).coerceIn(100L, 460L)
     private val trials = mutableListOf<TrialEvent>()
 
-    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier))
+    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier, currentSkillLevel = staircase.skillLevel))
     override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
 
     private val _summary = MutableStateFlow<GameSummary?>(null)
@@ -93,8 +97,21 @@ private class InhibitGateController(
 
     override fun start() {
         currentTrial = 0
+        stopTrialsSoFar = 0
+        isPaused = false
+        finished = false
         trials.clear()
-        currentSsdMs = (staircase.customStateFloat?.toLong() ?: DifficultyCurves.lerpLong(staircase.effectiveSkillLevel, 160L, 340L)).coerceIn(100L, 460L)
+        val skill = staircase.effectiveSkillLevel
+        val minStops = if (isSart) 3 else 4
+        val eligibleStart = if (isSart) 4 else 3
+        val targetStops = ((totalTrials - eligibleStart + 1) * DifficultyCurves.asymptoticApproach(
+            skill,
+            start = if (isSart) 0.14f else 0.22f,
+            ceiling = if (isSart) 0.24f else 0.34f,
+            halfLifeLevels = 6.0f,
+        )).roundToInt().coerceIn(minStops, totalTrials / 2)
+        scheduledStopIndices = (eligibleStart..totalTrials).shuffled().take(targetStops).toSet()
+        currentSsdMs = (staircase.customStateFloat?.toLong() ?: DifficultyCurves.lerpLong(skill, 160L, 340L)).coerceIn(100L, 460L)
         nextTrial()
     }
 
@@ -104,18 +121,21 @@ private class InhibitGateController(
     }
 
     override fun resume() {
-        if (!isPaused) return
+        if (!isPaused || finished) return
         isPaused = false
+        // Replay the interrupted trial instead of skipping it
+        if (currentTrial > 0) currentTrial--
         nextTrial()
     }
 
     override fun stop() {
+        finished = true
         job?.cancel()
         scope.cancel()
     }
 
     private fun nextTrial() {
-        if (isPaused) return
+        if (isPaused || finished) return
         if (currentTrial >= totalTrials) {
             finishSession()
             return
@@ -123,13 +143,8 @@ private class InhibitGateController(
         currentTrial++
         responded = false
         val skill = staircase.effectiveSkillLevel
-        val stopProbSart = DifficultyCurves.asymptoticApproach(skill, start = 0.14f, ceiling = 0.24f, halfLifeLevels = 6.0f)
-        val stopProbSst = DifficultyCurves.asymptoticApproach(skill, start = 0.20f, ceiling = 0.34f, halfLifeLevels = 6.0f)
-        isStopTrial = if (isSart) {
-            currentTrial > 3 && Random.nextFloat() < stopProbSart
-        } else {
-            currentTrial > 2 && Random.nextFloat() < stopProbSst
-        }
+        isStopTrial = currentTrial in scheduledStopIndices
+        if (isStopTrial) stopTrialsSoFar++
 
         uiState.value = GateUiState(signal = GateSignal.IDLE, isSartMode = isSart)
         updateHud(if (isSart) "Tap steady violet rings • HOLD on broken rings" else "Tap GO • FREEZE on Signal Coral")
@@ -144,6 +159,7 @@ private class InhibitGateController(
                 380L + Random.nextLong(260L)
             }
             delay(isi)
+            if (isPaused || finished) return@launch
             trialStartMs = System.currentTimeMillis()
             if (isSart) {
                 uiState.value = GateUiState(
@@ -155,7 +171,7 @@ private class InhibitGateController(
                 uiState.value = GateUiState(signal = GateSignal.GO, isSartMode = false)
                 if (isStopTrial) {
                     delay(currentSsdMs)
-                    if (!responded) {
+                    if (!responded && !isPaused && !finished) {
                         uiState.value = uiState.value.copy(signal = GateSignal.STOP)
                         sensory.audio.playBrake()
                     }
@@ -165,19 +181,22 @@ private class InhibitGateController(
                 }
             }
 
-            if (!responded) {
+            if (!responded && !isPaused && !finished) {
                 if (isStopTrial) {
-                    // Successful inhibition!
+                    // Successful inhibition! Log pre-update SSD and keep SART isolated from SST SSD.
+                    val trialSsd = currentSsdMs
                     sensory.haptics.brakeSuccess()
-                    currentSsdMs = (currentSsdMs + 25L).coerceAtMost(460L)
-                    staircase.customStateFloat = currentSsdMs.toFloat()
-                    record(correct = true, rt = 0L, stop = true)
+                    if (!isSart) {
+                        currentSsdMs = (currentSsdMs + 25L).coerceAtMost(460L)
+                        staircase.customStateFloat = currentSsdMs.toFloat()
+                    }
                     uiState.value = uiState.value.copy(signal = GateSignal.HIT, feedbackText = "Clean brake")
+                    record(correct = true, rt = 0L, stop = true, usedSsdMs = trialSsd)
                 } else {
                     // Missed a GO prompt
                     sensory.onError()
-                    record(correct = false, rt = 0L, stop = false)
                     uiState.value = uiState.value.copy(signal = GateSignal.MISS, feedbackText = "Too slow")
+                    record(correct = false, rt = 0L, stop = false, usedSsdMs = null)
                 }
                 delay(320L)
             }
@@ -186,7 +205,7 @@ private class InhibitGateController(
     }
 
     fun onTap() {
-        if (isPaused || responded) return
+        if (isPaused || finished || responded) return
         val sig = uiState.value.signal
         if (sig != GateSignal.GO && sig != GateSignal.STOP) return
 
@@ -198,25 +217,30 @@ private class InhibitGateController(
         )
 
         if (isStopTrial) {
-            // Failed to brake on Stop signal
+            // Failed to brake on Stop signal — log pre-update SSD and don't corrupt SST SSD from SART
+            val trialSsd = currentSsdMs
             sensory.onError()
-            currentSsdMs = (currentSsdMs - 30L).coerceAtLeast(100L)
-            staircase.customStateFloat = currentSsdMs.toFloat()
-            record(correct = false, rt = rt, stop = true)
+            if (!isSart) {
+                currentSsdMs = (currentSsdMs - 30L).coerceAtLeast(100L)
+                staircase.customStateFloat = currentSsdMs.toFloat()
+            }
             uiState.value = uiState.value.copy(signal = GateSignal.MISS, feedbackText = "Impulsive tap")
+            record(correct = false, rt = rt, stop = true, usedSsdMs = trialSsd)
         } else {
             sensory.onHit()
-            record(correct = true, rt = rt, stop = false)
             uiState.value = uiState.value.copy(signal = GateSignal.HIT, feedbackText = "$rt ms")
+            record(correct = true, rt = rt, stop = false, usedSsdMs = null)
         }
 
         job = scope.launch {
             delay(320L)
+            if (isPaused || finished) return@launch
             nextTrial()
         }
     }
 
-    private fun record(correct: Boolean, rt: Long, stop: Boolean) {
+    private fun record(correct: Boolean, rt: Long, stop: Boolean, usedSsdMs: Long?) {
+        val tierBefore = staircase.currentTier
         val targetGoRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 700L, floorMs = 310L, halfLifeLevels = 6.0f)
         staircase.recordTrial(correct, reactionTimeMs = if (stop) null else rt, targetRtMs = targetGoRt)
         trials.add(
@@ -224,8 +248,8 @@ private class InhibitGateController(
                 isCorrect = correct,
                 reactionTimeMs = rt,
                 isStopTrial = stop,
-                stopSignalDelayMs = if (stop && !isSart) currentSsdMs else null,
-                difficultyTier = staircase.currentTier,
+                stopSignalDelayMs = if (stop && !isSart) usedSsdMs else null,
+                difficultyTier = tierBefore,
             )
         )
         updateHud(uiState.value.feedbackText)
@@ -236,19 +260,22 @@ private class InhibitGateController(
             progressLabel = "Pulse $currentTrial / $totalTrials",
             progressFraction = (currentTrial - 1).coerceAtLeast(0).toFloat() / totalTrials.toFloat(),
             currentTier = staircase.currentTier,
-            accuracyPercent = (staircase.overallAccuracy * 100f).roundToInt(),
+            currentSkillLevel = staircase.skillLevel,
+            accuracyPercent = staircase.displayAccuracyPercent,
             statusHint = hint,
         )
     }
 
     private fun finishSession() {
+        finished = true
         val ssrt = TelemetryCalculator.computeSsrtMs(trials)
         _summary.value = GameSummary(
             gameId = GameId.INHIBIT_GATE,
-            modeLabel = if (isSart) "Stillwater SART" else "Rapid Brake (SST)",
+            modeLabel = if (isSart) "Stillwater (SART)" else "Rapid Brake (SST)",
             accuracy = staircase.overallAccuracy,
             medianRtMs = TelemetryCalculator.medianReactionTimeMs(trials),
             endTier = staircase.currentTier,
+            endSkillLevel = staircase.skillLevel,
             trials = trials.toList(),
             customMetricLabel = if (isSart) "Vigilance Stability" else "Estimated SSRT",
             customMetricValue = if (isSart) {
@@ -375,12 +402,15 @@ class InhibitGatePlugin @Inject constructor() : BrainGamePlugin {
                     }
                     GateSignal.STOP -> {
                         if (state.isSartMode) {
-                            // Subtle broken ring anomaly for SART vigilance
+                            // Subtle broken ring anomaly aligned inside the orb for SART vigilance
+                            val ringR = r * 0.66f
                             drawArc(
                                 color = MindyColors.SignalCoral,
                                 startAngle = 25f,
                                 sweepAngle = 310f,
                                 useCenter = false,
+                                topLeft = Offset(c.x - ringR, c.y - ringR),
+                                size = Size(ringR * 2f, ringR * 2f),
                                 style = Stroke(7.dp.toPx()),
                             )
                         } else {

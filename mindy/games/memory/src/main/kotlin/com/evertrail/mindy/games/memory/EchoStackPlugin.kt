@@ -84,10 +84,14 @@ private class EchoStackController(
     private var strikes = 0
     private var inputPos = 0
     private var inputStartMs = 0L
+    private var pauseStartMs = 0L
+    private var pausedAccumMs = 0L
     private var isPaused = false
+    private var finished = false
     private var job: Job? = null
+    private var litJob: Job? = null
 
-    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier))
+    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier, currentSkillLevel = staircase.skillLevel))
     override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
 
     private val _summary = MutableStateFlow<GameSummary?>(null)
@@ -100,6 +104,10 @@ private class EchoStackController(
         trials.clear()
         strikes = 0
         peakStack = 0
+        isPaused = false
+        finished = false
+        pauseStartMs = 0L
+        pausedAccumMs = 0L
         val skill = staircase.skillLevel
         val startLen = DifficultyCurves.bandedInt(skill, floatArrayOf(2.5f, 5.5f, 8.5f), intArrayOf(2, 3, 4, 5))
         maxLength = DifficultyCurves.bandedInt(skill, floatArrayOf(3.0f, 6.0f, 9.0f), intArrayOf(8, 10, 12, 16))
@@ -107,17 +115,38 @@ private class EchoStackController(
         playSequence()
     }
 
-    override fun pause() { isPaused = true; job?.cancel() }
-    override fun resume() {
-        if (!isPaused) return
-        isPaused = false
-        if (uiState.value.phase != StackPhase.INPUT) playSequence()
+    override fun pause() {
+        if (isPaused || finished) return
+        isPaused = true
+        pauseStartMs = System.currentTimeMillis()
+        job?.cancel()
+        litJob?.cancel()
+        uiState.value = uiState.value.copy(litPad = null)
     }
-    override fun stop() { job?.cancel(); scope.cancel() }
+
+    override fun resume() {
+        if (!isPaused || finished) return
+        isPaused = false
+        val delta = if (pauseStartMs > 0L) (System.currentTimeMillis() - pauseStartMs).coerceAtLeast(0L) else 0L
+        pauseStartMs = 0L
+        if (uiState.value.phase == StackPhase.INPUT) {
+            pausedAccumMs += delta
+        } else {
+            playSequence()
+        }
+    }
+
+    override fun stop() {
+        finished = true
+        job?.cancel()
+        litJob?.cancel()
+        scope.cancel()
+    }
 
     private fun playSequence() {
-        if (isPaused) return
+        if (isPaused || finished) return
         inputPos = 0
+        pausedAccumMs = 0L
         uiState.value = EchoStackUiState(
             phase = StackPhase.PLAYING_CUE,
             stackLength = sequence.size,
@@ -131,13 +160,17 @@ private class EchoStackController(
         job = scope.launch {
             delay(450L)
             for (pad in sequence) {
+                if (isPaused || finished) return@launch
                 sensory.onTone(padTones[pad])
                 uiState.value = uiState.value.copy(litPad = pad)
                 delay(toneMs)
+                if (isPaused || finished) return@launch
                 uiState.value = uiState.value.copy(litPad = null)
                 delay(gapMs)
             }
+            if (isPaused || finished) return@launch
             inputStartMs = System.currentTimeMillis()
+            pausedAccumMs = 0L
             uiState.value = uiState.value.copy(phase = StackPhase.INPUT)
             updateHud("Repeat all ${sequence.size} tones in exact order")
         }
@@ -145,10 +178,11 @@ private class EchoStackController(
 
     fun tapPad(padIndex: Int) {
         val state = uiState.value
-        if (state.phase != StackPhase.INPUT || isPaused) return
+        if (state.phase != StackPhase.INPUT || isPaused || finished) return
         sensory.onTone(padTones[padIndex])
         uiState.value = state.copy(litPad = padIndex)
-        scope.launch {
+        litJob?.cancel()
+        litJob = scope.launch {
             delay(140L)
             if (uiState.value.litPad == padIndex) uiState.value = uiState.value.copy(litPad = null)
         }
@@ -157,10 +191,12 @@ private class EchoStackController(
             inputPos++
             uiState.value = uiState.value.copy(userIndex = inputPos, lastError = false)
             if (inputPos >= sequence.size) {
-                val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - inputStartMs, baselineLatencyMs)
+                val rawRt = (System.currentTimeMillis() - inputStartMs - pausedAccumMs).coerceAtLeast(100L)
+                val rt = sensory.calibrator.normalizeReactionTime(rawRt, baselineLatencyMs)
                 peakStack = sequence.size
+                val preTier = staircase.currentTier
                 staircase.recordTrial(true, weight = 1.25f)
-                trials.add(TrialEvent(isCorrect = true, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
+                trials.add(TrialEvent(isCorrect = true, reactionTimeMs = rt, difficultyTier = preTier))
                 if (sequence.size >= maxLength) {
                     finishSession()
                 } else {
@@ -170,6 +206,7 @@ private class EchoStackController(
                         uiState.value = uiState.value.copy(phase = StackPhase.FEEDBACK)
                         updateHud("Stack extended to ${sequence.size}!")
                         delay(700L)
+                        if (isPaused || finished) return@launch
                         playSequence()
                     }
                 }
@@ -177,8 +214,9 @@ private class EchoStackController(
         } else {
             strikes++
             sensory.onError()
-            staircase.recordTrial(false)
-            trials.add(TrialEvent(isCorrect = false, reactionTimeMs = 0L, difficultyTier = staircase.currentTier))
+            val preTier = staircase.currentTier
+            staircase.recordTrial(false, weight = 1.25f)
+            trials.add(TrialEvent(isCorrect = false, reactionTimeMs = 0L, difficultyTier = preTier))
             uiState.value = uiState.value.copy(phase = StackPhase.FEEDBACK, strikes = strikes, lastError = true)
             if (strikes >= 2) {
                 finishSession()
@@ -187,6 +225,7 @@ private class EchoStackController(
                 job?.cancel()
                 job = scope.launch {
                     delay(850L)
+                    if (isPaused || finished) return@launch
                     playSequence()
                 }
             }
@@ -198,18 +237,22 @@ private class EchoStackController(
             progressLabel = "Stack ${sequence.size}  •  Strikes $strikes/2",
             progressFraction = (sequence.size.toFloat() / maxLength.toFloat()).coerceIn(0f, 1f),
             currentTier = staircase.currentTier,
-            accuracyPercent = (staircase.overallAccuracy * 100f).roundToInt(),
+            currentSkillLevel = staircase.skillLevel,
+            accuracyPercent = staircase.displayAccuracyPercent,
             statusHint = hint,
         )
     }
 
     private fun finishSession() {
+        finished = true
+        litJob?.cancel()
         _summary.value = GameSummary(
             gameId = GameId.ECHO_STACK,
-            modeLabel = "Cross-Modal Stack",
+            modeLabel = "Cumulative Stack",
             accuracy = staircase.overallAccuracy,
             medianRtMs = TelemetryCalculator.medianReactionTimeMs(trials),
             endTier = staircase.currentTier,
+            endSkillLevel = staircase.skillLevel,
             trials = trials.toList(),
             customMetricLabel = "Peak Stack Length",
             customMetricValue = "$peakStack steps",

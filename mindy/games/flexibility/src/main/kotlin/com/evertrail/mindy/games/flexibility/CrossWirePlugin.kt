@@ -68,10 +68,13 @@ private class CrossWireController(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val totalTrials = 24
     private var currentTrial = 0
+    private var baselineIndices: Set<Int> = emptySet()
     private var trialStartMs = 0L
+    private var paused = false
+    private var finished = false
     private val trials = mutableListOf<TrialEvent>()
 
-    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier))
+    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier, currentSkillLevel = staircase.skillLevel))
     override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
 
     private val _summary = MutableStateFlow<GameSummary?>(null)
@@ -81,13 +84,24 @@ private class CrossWireController(
 
     override fun start() {
         currentTrial = 0
+        paused = false
+        finished = false
         trials.clear()
+        // Guarantee at least 4 non-conflict baseline trials so Spatial Conflict Cost never starves
+        baselineIndices = (1..totalTrials).shuffled().take(4).toSet()
         nextTrial()
     }
 
-    override fun pause() {}
-    override fun resume() { trialStartMs = System.currentTimeMillis() }
-    override fun stop() { scope.cancel() }
+    override fun pause() { paused = true }
+    override fun resume() {
+        if (finished) return
+        paused = false
+        trialStartMs = System.currentTimeMillis()
+    }
+    override fun stop() {
+        finished = true
+        scope.cancel()
+    }
 
     private fun nextTrial() {
         if (currentTrial >= totalTrials) {
@@ -97,28 +111,34 @@ private class CrossWireController(
         currentTrial++
         val skill = staircase.effectiveSkillLevel
         val arrowLeft = Random.nextBoolean()
+        val forceBaseline = currentTrial in baselineIndices
         val simonProb = DifficultyCurves.asymptoticApproach(skill, start = 0.35f, ceiling = 0.85f, halfLifeLevels = 5.5f)
         val mirrorProb = DifficultyCurves.asymptoticApproach(skill, start = 0.18f, ceiling = 0.72f, halfLifeLevels = 5.5f)
-        val shownLeft = if (Random.nextFloat() < simonProb) !arrowLeft else arrowLeft
-        val mirror = Random.nextFloat() < mirrorProb
+        val mirror = !forceBaseline && Random.nextFloat() < mirrorProb
+        // Clash spatial side against expectedLeft (NOT arrowLeft) so Mirror + Simon compound properly!
+        val expectedLeft = if (mirror) !arrowLeft else arrowLeft
+        val shownLeft = if (!forceBaseline && Random.nextFloat() < simonProb) !expectedLeft else expectedLeft
         trialStartMs = System.currentTimeMillis()
         uiState.value = CrossWireUiState(arrowLeft, shownLeft, mirror, uiState.value.lastCorrect)
         _hudState.value = GameHudState(
             progressLabel = "Signal $currentTrial / $totalTrials",
             progressFraction = (currentTrial - 1).coerceAtLeast(0).toFloat() / totalTrials.toFloat(),
             currentTier = staircase.currentTier,
-            accuracyPercent = (staircase.overallAccuracy * 100f).roundToInt(),
+            currentSkillLevel = staircase.skillLevel,
+            accuracyPercent = staircase.displayAccuracyPercent,
             statusHint = if (mirror) "CORAL: Tap OPPOSITE of arrow!" else "MAGENTA: Follow arrow direction",
         )
     }
 
     fun respond(userTappedLeft: Boolean) {
+        if (paused || finished) return
         val state = uiState.value
         val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - trialStartMs, baselineLatencyMs)
         val expectedLeft = if (state.isMirrorMode) !state.arrowPointsLeft else state.arrowPointsLeft
-        val isConflict = state.isMirrorMode || (state.arrowPointsLeft != state.shownOnLeftSide)
+        val isConflict = state.isMirrorMode || (state.shownOnLeftSide != expectedLeft)
         val correct = userTappedLeft == expectedLeft
         if (correct) sensory.onHit() else sensory.onError()
+        val tierBefore = staircase.currentTier
         val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 1750L, floorMs = 540L, halfLifeLevels = 5.5f)
         staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt)
         trials.add(
@@ -126,7 +146,7 @@ private class CrossWireController(
                 isCorrect = correct,
                 reactionTimeMs = rt,
                 isSwitchTrial = isConflict,
-                difficultyTier = staircase.currentTier,
+                difficultyTier = tierBefore,
             )
         )
         uiState.value = state.copy(lastCorrect = correct)
@@ -134,13 +154,15 @@ private class CrossWireController(
     }
 
     private fun finishSession() {
+        finished = true
         val conflictCost = TelemetryCalculator.computeSwitchCostMs(trials)
         _summary.value = GameSummary(
             gameId = GameId.CROSS_WIRE,
-            modeLabel = "Simon + Mirror Override",
+            modeLabel = "Simon + Antisaccade",
             accuracy = staircase.overallAccuracy,
             medianRtMs = TelemetryCalculator.medianReactionTimeMs(trials),
             endTier = staircase.currentTier,
+            endSkillLevel = staircase.skillLevel,
             trials = trials.toList(),
             customMetricLabel = "Spatial Conflict Cost",
             customMetricValue = conflictCost?.let { "$it ms" } ?: "—",
@@ -224,7 +246,12 @@ class CrossWirePlugin @Inject constructor() : BrainGamePlugin {
                                 .fillMaxWidth()
                                 .height(170.dp),
                             cornerRadius = 22.dp,
-                            borderColor = if (showHere) cueColor else MindyColors.Hairline,
+                            borderColor = when {
+                                showHere -> cueColor
+                                state.lastCorrect == true -> MindyColors.LogicEmerald.copy(alpha = 0.35f)
+                                state.lastCorrect == false -> MindyColors.SignalCoral.copy(alpha = 0.35f)
+                                else -> MindyColors.Hairline
+                            },
                         ) {
                             Box(
                                 modifier = Modifier

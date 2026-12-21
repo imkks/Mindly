@@ -71,12 +71,15 @@ private class FlashTapController(
     private val totalTrials = 10
     private var currentTrial = 0
     private var isPaused = false
+    private var finished = false
+    private var pauseStartMs = 0L
+    private var pausedAccumMs = 0L
     private var job: Job? = null
     private var recallStartMs = 0L
     private var maxFlashSpan = 0
     private val trials = mutableListOf<TrialEvent>()
 
-    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier))
+    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier, currentSkillLevel = staircase.skillLevel))
     override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
 
     private val _summary = MutableStateFlow<GameSummary?>(null)
@@ -86,29 +89,63 @@ private class FlashTapController(
 
     override fun start() {
         currentTrial = 0
+        isPaused = false
+        finished = false
+        pauseStartMs = 0L
+        pausedAccumMs = 0L
         trials.clear()
         maxFlashSpan = 0
         nextTrial()
     }
 
     override fun pause() {
+        if (isPaused || finished) return
         isPaused = true
+        pauseStartMs = System.currentTimeMillis()
         job?.cancel()
     }
 
     override fun resume() {
-        if (!isPaused) return
+        if (!isPaused || finished) return
         isPaused = false
-        if (uiState.value.phase != FlashPhase.RECALL) nextTrial()
+        val pausedDelta = if (pauseStartMs > 0L) (System.currentTimeMillis() - pauseStartMs).coerceAtLeast(0L) else 0L
+        pauseStartMs = 0L
+        when (uiState.value.phase) {
+            FlashPhase.RECALL -> pausedAccumMs += pausedDelta
+            FlashPhase.FEEDBACK -> nextTrial()
+            FlashPhase.WAIT, FlashPhase.FLASH -> launchFlashSequence(uiState.value.targets.size, uiState.value.exposureMs)
+        }
     }
 
     override fun stop() {
+        finished = true
         job?.cancel()
         scope.cancel()
     }
 
+    private fun launchFlashSequence(count: Int, exposure: Long) {
+        val targets = (0 until 16).shuffled().take(count).toSet()
+        pausedAccumMs = 0L
+        uiState.value = FlashTapUiState(phase = FlashPhase.WAIT, targets = targets, exposureMs = exposure)
+        updateHud("Focus — $count targets flashing soon")
+
+        job?.cancel()
+        job = scope.launch {
+            delay(500L)
+            if (isPaused || finished) return@launch
+            uiState.value = uiState.value.copy(phase = FlashPhase.FLASH)
+            sensory.haptics.rhythmPulse()
+            delay(exposure)
+            if (isPaused || finished) return@launch
+            recallStartMs = System.currentTimeMillis()
+            pausedAccumMs = 0L
+            uiState.value = uiState.value.copy(phase = FlashPhase.RECALL)
+            updateHud("Tap all $count flashed tiles (${exposure} ms)")
+        }
+    }
+
     private fun nextTrial() {
-        if (isPaused) return
+        if (isPaused || finished) return
         if (currentTrial >= totalTrials) {
             finishSession()
             return
@@ -117,49 +154,40 @@ private class FlashTapController(
         val skill = staircase.effectiveSkillLevel
         val count = DifficultyCurves.bandedInt(skill, floatArrayOf(2.2f, 4.2f, 6.2f, 8.2f, 10.5f), intArrayOf(2, 3, 4, 5, 6, 7))
         val exposure = DifficultyCurves.asymptoticDecayMs(skill, startMs = 460L, floorMs = 60L, halfLifeLevels = 5.0f)
-        val targets = (0 until 16).shuffled().take(count).toSet()
-
-        uiState.value = FlashTapUiState(phase = FlashPhase.WAIT, targets = targets, exposureMs = exposure)
-        updateHud("Focus — $count targets flashing soon")
-
-        job?.cancel()
-        job = scope.launch {
-            delay(500L)
-            uiState.value = uiState.value.copy(phase = FlashPhase.FLASH)
-            sensory.haptics.rhythmPulse()
-            delay(exposure)
-            recallStartMs = System.currentTimeMillis()
-            uiState.value = uiState.value.copy(phase = FlashPhase.RECALL)
-            updateHud("Tap all $count flashed tiles (${exposure} ms)")
-        }
+        launchFlashSequence(count, exposure)
     }
 
     fun tapCell(index: Int) {
         val state = uiState.value
-        if (state.phase != FlashPhase.RECALL || isPaused || index in state.selected) return
+        if (state.phase != FlashPhase.RECALL || isPaused || finished || index in state.selected) return
         val nextSelected = state.selected + index
-        sensory.haptics.hit()
         uiState.value = state.copy(selected = nextSelected)
 
         if (index !in state.targets || nextSelected.size == state.targets.size) {
             val correct = nextSelected == state.targets
-            val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - recallStartMs, baselineLatencyMs)
+            val rawRt = (System.currentTimeMillis() - recallStartMs - pausedAccumMs).coerceAtLeast(100L)
+            val rt = sensory.calibrator.normalizeReactionTime(rawRt, baselineLatencyMs)
             if (correct) {
                 sensory.onHit()
                 if (state.targets.size > maxFlashSpan) maxFlashSpan = state.targets.size
             } else {
                 sensory.onError()
             }
-            val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 2400L, floorMs = 850L, halfLifeLevels = 6.0f)
-            staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt)
-            trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
+            val skill = staircase.effectiveSkillLevel
+            val preTier = staircase.currentTier
+            val targetRt = state.targets.size * DifficultyCurves.asymptoticDecayMs(skill, startMs = 650L, floorMs = 260L, halfLifeLevels = 6.0f) + 350L
+            staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt, weight = 1.35f)
+            trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, difficultyTier = preTier))
             uiState.value = uiState.value.copy(phase = FlashPhase.FEEDBACK, selected = nextSelected)
             updateHud(if (correct) "Crisp snapshot!" else "Missed target location")
             job?.cancel()
             job = scope.launch {
                 delay(700L)
+                if (isPaused || finished) return@launch
                 nextTrial()
             }
+        } else {
+            sensory.haptics.hit()
         }
     }
 
@@ -168,18 +196,21 @@ private class FlashTapController(
             progressLabel = "Flash $currentTrial / $totalTrials",
             progressFraction = (currentTrial - 1).coerceAtLeast(0).toFloat() / totalTrials.toFloat(),
             currentTier = staircase.currentTier,
-            accuracyPercent = (staircase.overallAccuracy * 100f).roundToInt(),
+            currentSkillLevel = staircase.skillLevel,
+            accuracyPercent = staircase.displayAccuracyPercent,
             statusHint = hint,
         )
     }
 
     private fun finishSession() {
+        finished = true
         _summary.value = GameSummary(
             gameId = GameId.FLASH_TAP,
             modeLabel = "Iconic Snapshot",
             accuracy = staircase.overallAccuracy,
             medianRtMs = TelemetryCalculator.medianReactionTimeMs(trials),
             endTier = staircase.currentTier,
+            endSkillLevel = staircase.skillLevel,
             trials = trials.toList(),
             customMetricLabel = "Max Flash Span",
             customMetricValue = if (maxFlashSpan > 0) "$maxFlashSpan tiles" else "—",

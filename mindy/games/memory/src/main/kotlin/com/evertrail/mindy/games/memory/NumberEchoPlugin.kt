@@ -76,12 +76,15 @@ private class NumberEchoController(
     private var sequence = emptyList<Int>()
     private var expected = ""
     private var inputStartMs = 0L
+    private var pauseStartMs = 0L
+    private var pausedAccumMs = 0L
     private var isPaused = false
+    private var finished = false
     private var job: Job? = null
     private val trials = mutableListOf<TrialEvent>()
     private var longestSpan = 0
 
-    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier))
+    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier, currentSkillLevel = staircase.skillLevel))
     override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
 
     private val _summary = MutableStateFlow<GameSummary?>(null)
@@ -91,22 +94,39 @@ private class NumberEchoController(
 
     override fun start() {
         currentRound = 0
+        longestSpan = 0
+        isPaused = false
+        finished = false
+        pauseStartMs = 0L
+        pausedAccumMs = 0L
         trials.clear()
         nextRound()
     }
 
     override fun pause() {
+        if (isPaused || finished) return
         isPaused = true
+        pauseStartMs = System.currentTimeMillis()
         job?.cancel()
     }
 
     override fun resume() {
-        if (!isPaused) return
+        if (!isPaused || finished) return
         isPaused = false
-        if (uiState.value.phase != EchoPhase.INPUT) nextRound()
+        val delta = if (pauseStartMs > 0L) (System.currentTimeMillis() - pauseStartMs).coerceAtLeast(0L) else 0L
+        pauseStartMs = 0L
+        when (uiState.value.phase) {
+            EchoPhase.INPUT -> pausedAccumMs += delta
+            EchoPhase.FEEDBACK -> nextRound()
+            EchoPhase.SHOWING -> {
+                currentRound = (currentRound - 1).coerceAtLeast(0)
+                nextRound()
+            }
+        }
     }
 
     override fun stop() {
+        finished = true
         job?.cancel()
         scope.cancel()
     }
@@ -118,22 +138,30 @@ private class NumberEchoController(
     }
 
     private fun nextRound() {
-        if (isPaused) return
+        if (isPaused || finished) return
         if (currentRound >= totalRounds) {
             finishSession()
             return
         }
         currentRound++
         val skill = staircase.effectiveSkillLevel
-        val length = DifficultyCurves.bandedInt(skill, floatArrayOf(2.2f, 3.8f, 5.4f, 7.0f, 8.6f, 10.2f, 12.0f), intArrayOf(3, 4, 5, 6, 7, 8, 9, 10))
+        val lenSkill = if (modeId == "forward") skill else (skill - 1.0f).coerceAtLeast(1.0f)
+        val length = DifficultyCurves.bandedInt(lenSkill, floatArrayOf(2.2f, 3.8f, 5.4f, 7.0f, 8.6f, 10.2f, 12.0f), intArrayOf(3, 4, 5, 6, 7, 8, 9, 10))
         val digitShowMs = DifficultyCurves.asymptoticDecayMs(skill, startMs = 760L, floorMs = 340L, halfLifeLevels = 5.5f)
         val digitGapMs = DifficultyCurves.asymptoticDecayMs(skill, startMs = 260L, floorMs = 110L, halfLifeLevels = 5.5f)
-        sequence = List(length) { Random.nextInt(1, 10) }
+        val seq = mutableListOf<Int>()
+        repeat(length) {
+            val prev = seq.lastOrNull()
+            val choices = (1..9).filter { it != prev }
+            seq.add(choices.random())
+        }
+        sequence = seq
         expected = when (modeId) {
             "backward" -> sequence.reversed().joinToString("")
             "sort" -> sequence.sorted().joinToString("")
             else -> sequence.joinToString("")
         }
+        pausedAccumMs = 0L
 
         uiState.value = NumberEchoUiState(
             phase = EchoPhase.SHOWING,
@@ -147,13 +175,17 @@ private class NumberEchoController(
         job = scope.launch {
             delay(450L)
             for (d in sequence) {
+                if (isPaused || finished) return@launch
                 sensory.onTone(d - 1)
                 uiState.value = uiState.value.copy(shownDigit = d.toString())
                 delay(digitShowMs)
+                if (isPaused || finished) return@launch
                 uiState.value = uiState.value.copy(shownDigit = "")
                 delay(digitGapMs)
             }
+            if (isPaused || finished) return@launch
             inputStartMs = System.currentTimeMillis()
+            pausedAccumMs = 0L
             uiState.value = uiState.value.copy(phase = EchoPhase.INPUT)
             updateHud(rulePrompt())
         }
@@ -161,13 +193,14 @@ private class NumberEchoController(
 
     fun pressDigit(digit: Int) {
         val state = uiState.value
-        if (state.phase != EchoPhase.INPUT || isPaused) return
+        if (state.phase != EchoPhase.INPUT || isPaused || finished) return
         sensory.onTone(digit - 1)
         val updated = state.typedDigits + digit.toString()
         uiState.value = state.copy(typedDigits = updated)
 
         if (updated.length >= expected.length) {
-            val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - inputStartMs, baselineLatencyMs)
+            val rawRt = (System.currentTimeMillis() - inputStartMs - pausedAccumMs).coerceAtLeast(100L)
+            val rt = sensory.calibrator.normalizeReactionTime(rawRt, baselineLatencyMs)
             val correct = updated == expected
             if (correct) {
                 sensory.onHit()
@@ -175,8 +208,9 @@ private class NumberEchoController(
             } else {
                 sensory.onError()
             }
+            val preTier = staircase.currentTier
             staircase.recordTrial(correct, weight = 1.3f)
-            trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
+            trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, difficultyTier = preTier))
             uiState.value = uiState.value.copy(
                 phase = EchoPhase.FEEDBACK,
                 lastCorrect = correct,
@@ -186,6 +220,7 @@ private class NumberEchoController(
             job?.cancel()
             job = scope.launch {
                 delay(950L)
+                if (isPaused || finished) return@launch
                 nextRound()
             }
         }
@@ -193,7 +228,7 @@ private class NumberEchoController(
 
     fun backspace() {
         val state = uiState.value
-        if (state.phase != EchoPhase.INPUT || state.typedDigits.isEmpty()) return
+        if (state.phase != EchoPhase.INPUT || isPaused || finished || state.typedDigits.isEmpty()) return
         sensory.haptics.rhythmPulse()
         uiState.value = state.copy(typedDigits = state.typedDigits.dropLast(1))
     }
@@ -203,12 +238,14 @@ private class NumberEchoController(
             progressLabel = "Round $currentRound / $totalRounds",
             progressFraction = (currentRound - 1).coerceAtLeast(0).toFloat() / totalRounds.toFloat(),
             currentTier = staircase.currentTier,
-            accuracyPercent = (staircase.overallAccuracy * 100f).roundToInt(),
+            currentSkillLevel = staircase.skillLevel,
+            accuracyPercent = staircase.displayAccuracyPercent,
             statusHint = hint,
         )
     }
 
     private fun finishSession() {
+        finished = true
         _summary.value = GameSummary(
             gameId = GameId.NUMBER_ECHO,
             modeLabel = when (modeId) {
@@ -219,6 +256,7 @@ private class NumberEchoController(
             accuracy = staircase.overallAccuracy,
             medianRtMs = TelemetryCalculator.medianReactionTimeMs(trials),
             endTier = staircase.currentTier,
+            endSkillLevel = staircase.skillLevel,
             trials = trials.toList(),
             customMetricLabel = "Longest Span",
             customMetricValue = if (longestSpan > 0) "$longestSpan digits" else "—",
@@ -239,16 +277,24 @@ class NumberEchoPlugin @Inject constructor() : BrainGamePlugin {
         GameModeOption("forward", "Forward Span", "Classic sequential auditory-visual recall."),
     )
 
+    override val defaultWarmupTrials: Int get() = 1
+
     override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
-        val len = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(2.2f, 3.8f, 5.4f, 7.0f, 8.6f, 10.2f, 12.0f), intArrayOf(3, 4, 5, 6, 7, 8, 9, 10))
+        val lenSkill = if (modeId == "forward") skillLevel else (skillLevel - 1.0f).coerceAtLeast(1.0f)
+        val len = DifficultyCurves.bandedInt(lenSkill, floatArrayOf(2.2f, 3.8f, 5.4f, 7.0f, 8.6f, 10.2f, 12.0f), intArrayOf(3, 4, 5, 6, 7, 8, 9, 10))
         val cadence = DifficultyCurves.asymptoticDecayMs(skillLevel, 760L, 340L, 5.5f) +
             DifficultyCurves.asymptoticDecayMs(skillLevel, 260L, 110L, 5.5f)
+        val order = when (modeId) {
+            "backward" -> "Reverse"
+            "sort" -> "Ascending"
+            else -> "Forward"
+        }
         return listOf(
+            ParameterStat("Order", order),
             ParameterStat("Digit span", "$len digits"),
             ParameterStat("Pace", "$cadence ms/digit"),
         )
     }
-    override val supportsMemoryThread = true
 
     @Composable
     override fun CardPreviewGlyph(modifier: Modifier) {
@@ -312,17 +358,31 @@ class NumberEchoPlugin @Inject constructor() : BrainGamePlugin {
                                 )
                             }
                             EchoPhase.INPUT -> {
+                                val inputFont = when {
+                                    state.expectedLength >= 8 -> 24.sp
+                                    state.expectedLength >= 6 -> 30.sp
+                                    else -> 36.sp
+                                }
                                 Text(
                                     text = state.typedDigits.padEnd(state.expectedLength, '_').toCharArray().joinToString(" "),
-                                    fontSize = 36.sp,
+                                    fontSize = inputFont,
+                                    maxLines = 1,
+                                    softWrap = false,
                                     fontWeight = FontWeight.Bold,
                                     color = MindyColors.TextPrimary,
                                 )
                             }
                             EchoPhase.FEEDBACK -> {
+                                val fbFont = when {
+                                    state.expectedAnswer.length >= 8 -> 28.sp
+                                    state.expectedAnswer.length >= 6 -> 34.sp
+                                    else -> 40.sp
+                                }
                                 Text(
                                     text = if (state.lastCorrect == true) state.typedDigits else state.expectedAnswer,
-                                    fontSize = 40.sp,
+                                    fontSize = fbFont,
+                                    maxLines = 1,
+                                    softWrap = false,
                                     fontWeight = FontWeight.Bold,
                                     color = if (state.lastCorrect == true) MindyColors.LogicEmerald else MindyColors.SignalCoral,
                                 )

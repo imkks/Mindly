@@ -92,12 +92,13 @@ private class PeripheralPulseController(
     private val totalTrials = 12
     private var currentTrial = 0
     private var isPaused = false
+    private var finished = false
     private var trialJob: Job? = null
     private var questionStartMs = 0L
     private val recordedTrials = mutableListOf<TrialEvent>()
-    private var minExposureMs = 420L
+    private var minExposureMs: Long? = null
 
-    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier))
+    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier, currentSkillLevel = staircase.skillLevel))
     override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
 
     private val _summary = MutableStateFlow<GameSummary?>(null)
@@ -107,6 +108,9 @@ private class PeripheralPulseController(
 
     override fun start() {
         currentTrial = 0
+        isPaused = false
+        finished = false
+        minExposureMs = null
         recordedTrials.clear()
         nextTrial()
     }
@@ -117,14 +121,21 @@ private class PeripheralPulseController(
     }
 
     override fun resume() {
-        if (!isPaused) return
+        if (!isPaused || finished) return
         isPaused = false
-        if (uiState.value.phase == UfovPhase.FIXATE || uiState.value.phase == UfovPhase.FEEDBACK) {
-            nextTrial()
+        when (uiState.value.phase) {
+            UfovPhase.FIXATE, UfovPhase.FLASH, UfovPhase.MASK -> {
+                // Replay the interrupted trial without skipping it
+                if (currentTrial > 0) currentTrial--
+                nextTrial()
+            }
+            UfovPhase.FEEDBACK -> nextTrial()
+            UfovPhase.ANSWER_CENTER, UfovPhase.ANSWER_SECTOR -> questionStartMs = System.currentTimeMillis()
         }
     }
 
     override fun stop() {
+        finished = true
         trialJob?.cancel()
         scope.cancel()
     }
@@ -133,7 +144,7 @@ private class PeripheralPulseController(
         DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 420L, floorMs = 45L, halfLifeLevels = 4.8f)
 
     private fun nextTrial() {
-        if (isPaused) return
+        if (isPaused || finished) return
         if (currentTrial >= totalTrials) {
             finishSession()
             return
@@ -149,8 +160,8 @@ private class PeripheralPulseController(
             intArrayOf(0, 1, 2, 3, 4, 5, 6),
         )
         val distractors = (0 until 8).filter { it != target }.shuffled().take(distractorCount).toSet()
-        val decoyChance = DifficultyCurves.asymptoticApproach(skill, start = 0.35f, ceiling = 0.85f, halfLifeLevels = 5.5f)
-        val decoy = if (modeId == "coral_decoy" && skill >= 1.5f && Random.nextFloat() < decoyChance) {
+        val decoyChance = DifficultyCurves.asymptoticApproach(skill, start = 0.25f, ceiling = 0.85f, halfLifeLevels = 5.5f)
+        val decoy = if (modeId == "coral_decoy" && Random.nextFloat() < decoyChance) {
             (0 until 8).filter { it != target && it !in distractors }.randomOrNull()
         } else null
 
@@ -167,10 +178,13 @@ private class PeripheralPulseController(
         trialJob?.cancel()
         trialJob = scope.launch {
             delay(550L)
+            if (isPaused || finished) return@launch
             uiState.value = uiState.value.copy(phase = UfovPhase.FLASH)
             delay(exposure)
+            if (isPaused || finished) return@launch
             uiState.value = uiState.value.copy(phase = UfovPhase.MASK)
             delay(180L)
+            if (isPaused || finished) return@launch
             questionStartMs = System.currentTimeMillis()
             updateHud("1/2  Which center glyph flashed?")
             uiState.value = uiState.value.copy(phase = UfovPhase.ANSWER_CENTER)
@@ -178,34 +192,39 @@ private class PeripheralPulseController(
     }
 
     fun selectCenterGlyph(glyph: CenterGlyph) {
-        if (uiState.value.phase != UfovPhase.ANSWER_CENTER) return
+        if (isPaused || finished || uiState.value.phase != UfovPhase.ANSWER_CENTER) return
         sensory.haptics.rhythmPulse()
         uiState.value = uiState.value.copy(selectedGlyph = glyph, phase = UfovPhase.ANSWER_SECTOR)
         updateHud("2/2  Tap the outer cyan sector")
     }
 
     fun selectSector(sector: Int) {
+        if (isPaused || finished) return
         val state = uiState.value
         if (state.phase != UfovPhase.ANSWER_SECTOR) return
 
         val rtRaw = System.currentTimeMillis() - questionStartMs
         val rt = sensory.calibrator.normalizeReactionTime(rtRaw, baselineLatencyMs)
-        val correct = (state.selectedGlyph == state.centerGlyph) && (sector == state.targetSector)
+        val centerOk = state.selectedGlyph == state.centerGlyph
+        val sectorOk = sector == state.targetSector
+        val correct = centerOk && sectorOk
 
         if (correct) {
             sensory.onHit()
-            if (state.exposureMs < minExposureMs) minExposureMs = state.exposureMs
+            val prevBest = minExposureMs
+            if (prevBest == null || state.exposureMs < prevBest) minExposureMs = state.exposureMs
         } else {
             sensory.onError()
         }
 
+        val tierBefore = staircase.currentTier
         val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 2600L, floorMs = 900L, halfLifeLevels = 6.0f)
-        staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt)
+        staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt, weight = 1.2f)
         recordedTrials.add(
             TrialEvent(
                 isCorrect = correct,
                 reactionTimeMs = rt,
-                difficultyTier = staircase.currentTier,
+                difficultyTier = tierBefore,
             )
         )
 
@@ -214,11 +233,17 @@ private class PeripheralPulseController(
             selectedSector = sector,
             lastCorrect = correct,
         )
-        updateHud(if (correct) "Locked — ${state.exposureMs} ms exposure" else "Missed — keep gaze centered")
+        val hint = when {
+            correct -> "Locked — ${state.exposureMs} ms exposure"
+            !centerOk && sectorOk -> "Center glyph was ${state.centerGlyph.name}"
+            else -> "Missed — keep gaze centered"
+        }
+        updateHud(hint)
 
         trialJob?.cancel()
         trialJob = scope.launch {
             delay(750L)
+            if (isPaused || finished) return@launch
             nextTrial()
         }
     }
@@ -228,12 +253,14 @@ private class PeripheralPulseController(
             progressLabel = "Trial $currentTrial / $totalTrials",
             progressFraction = (currentTrial - 1).coerceAtLeast(0).toFloat() / totalTrials.toFloat(),
             currentTier = staircase.currentTier,
-            accuracyPercent = (staircase.overallAccuracy * 100f).roundToInt(),
+            currentSkillLevel = staircase.skillLevel,
+            accuracyPercent = staircase.displayAccuracyPercent,
             statusHint = hint,
         )
     }
 
     private fun finishSession() {
+        finished = true
         val acc = staircase.overallAccuracy
         _summary.value = GameSummary(
             gameId = GameId.PERIPHERAL_PULSE,
@@ -241,9 +268,10 @@ private class PeripheralPulseController(
             accuracy = acc,
             medianRtMs = TelemetryCalculator.medianReactionTimeMs(recordedTrials),
             endTier = staircase.currentTier,
+            endSkillLevel = staircase.skillLevel,
             trials = recordedTrials.toList(),
             customMetricLabel = "Best Exposure Threshold",
-            customMetricValue = "$minExposureMs ms",
+            customMetricValue = minExposureMs?.let { "$it ms" } ?: "—",
         )
     }
 }
@@ -263,8 +291,8 @@ class PeripheralPulsePlugin @Inject constructor() : BrainGamePlugin {
     override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
         val exposure = DifficultyCurves.asymptoticDecayMs(skillLevel, 420L, 45L, 4.8f)
         val distractors = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(1.8f, 3.2f, 4.8f, 6.5f, 8.5f, 10.5f), intArrayOf(0, 1, 2, 3, 4, 5, 6))
-        val decoyPct = if (modeId == "coral_decoy" && skillLevel >= 1.5f) {
-            "${(DifficultyCurves.asymptoticApproach(skillLevel, 0.35f, 0.85f, 5.5f) * 100f).roundToInt()}%"
+        val decoyPct = if (modeId == "coral_decoy") {
+            "${(DifficultyCurves.asymptoticApproach(skillLevel, 0.25f, 0.85f, 5.5f) * 100f).roundToInt()}%"
         } else {
             "Off"
         }

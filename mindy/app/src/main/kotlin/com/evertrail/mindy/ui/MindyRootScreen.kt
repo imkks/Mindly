@@ -201,6 +201,7 @@ fun MindyRootScreen(
                             selectedFilter = trainFilter,
                             onSelectFilter = { trainFilter = it },
                             savedTiers = savedTiers,
+                            savedProgress = savedProgress,
                             playedTodayIds = profile.playedTodayGameIds,
                             pluginsById = viewModel.pluginsById,
                             onLaunchGame = { gid ->

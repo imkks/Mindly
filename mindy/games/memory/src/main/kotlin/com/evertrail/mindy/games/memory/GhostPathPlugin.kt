@@ -1,6 +1,7 @@
 package com.evertrail.mindy.games.memory
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -85,11 +86,14 @@ private class GhostPathController(
     private val totalRounds = 6
     private var currentRound = 0
     private var isPaused = false
+    private var finished = false
+    private var pauseStartMs = 0L
+    private var pausedAccumMs = 0L
     private var job: Job? = null
     private var traceStartMs = 0L
     private val trials = mutableListOf<TrialEvent>()
 
-    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier))
+    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier, currentSkillLevel = staircase.skillLevel))
     override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
 
     private val _summary = MutableStateFlow<GameSummary?>(null)
@@ -99,21 +103,45 @@ private class GhostPathController(
 
     override fun start() {
         currentRound = 0
+        isPaused = false
+        finished = false
+        pauseStartMs = 0L
+        pausedAccumMs = 0L
         trials.clear()
         nextRound()
     }
 
-    override fun pause() { isPaused = true; job?.cancel() }
-    override fun resume() {
-        if (!isPaused) return
-        isPaused = false
-        if (uiState.value.phase != GhostPhase.TRACE) nextRound()
+    override fun pause() {
+        if (isPaused || finished) return
+        isPaused = true
+        pauseStartMs = System.currentTimeMillis()
+        job?.cancel()
     }
-    override fun stop() { job?.cancel(); scope.cancel() }
+
+    override fun resume() {
+        if (!isPaused || finished) return
+        isPaused = false
+        val delta = if (pauseStartMs > 0L) (System.currentTimeMillis() - pauseStartMs).coerceAtLeast(0L) else 0L
+        pauseStartMs = 0L
+        when (uiState.value.phase) {
+            GhostPhase.TRACE -> pausedAccumMs += delta
+            GhostPhase.FEEDBACK -> nextRound()
+            GhostPhase.SHOWING, GhostPhase.ROTATING -> {
+                currentRound = (currentRound - 1).coerceAtLeast(0)
+                nextRound()
+            }
+        }
+    }
+
+    override fun stop() {
+        finished = true
+        job?.cancel()
+        scope.cancel()
+    }
 
     private fun generatePath(length: Int): List<Int> {
         val dirs = listOf(-1 to 0, 1 to 0, 0 to -1, 0 to 1)
-        repeat(40) {
+        repeat(60) {
             val path = mutableListOf<Int>()
             var c = Random.nextInt(4)
             var r = Random.nextInt(4)
@@ -133,11 +161,12 @@ private class GhostPathController(
             }
             if (path.size == length) return path
         }
-        return listOf(0, 1, 5, 6, 10)
+        val snake = listOf(0, 1, 2, 3, 7, 6, 5, 4, 8, 9, 10, 11, 15, 14, 13, 12)
+        return snake.take(length.coerceIn(1, snake.size))
     }
 
     private fun nextRound() {
-        if (isPaused) return
+        if (isPaused || finished) return
         if (currentRound >= totalRounds) {
             finishSession()
             return
@@ -154,6 +183,7 @@ private class GhostPathController(
             skill < 7.5f -> listOf(90f, 180f).random()
             else -> listOf(90f, 180f, 270f).random()
         }
+        pausedAccumMs = 0L
 
         uiState.value = GhostPathUiState(phase = GhostPhase.SHOWING, path = path, rotationDeg = 0f)
         updateHud("Memorize the $len-step glowing route")
@@ -161,20 +191,24 @@ private class GhostPathController(
         job?.cancel()
         job = scope.launch {
             for (step in 1..path.size) {
+                if (isPaused || finished) return@launch
                 uiState.value = uiState.value.copy(shownStepCount = step)
                 sensory.onTone(step % 10)
                 delay(stepMs)
             }
             delay(550L)
+            if (isPaused || finished) return@launch
             if (doRotate) {
                 sensory.onRuleShift()
                 uiState.value = uiState.value.copy(phase = GhostPhase.ROTATING, shownStepCount = 0, rotationDeg = rot)
                 updateHud("Rotating grid ${rot.toInt()}°…")
                 delay(950L)
+                if (isPaused || finished) return@launch
             } else {
                 uiState.value = uiState.value.copy(shownStepCount = 0)
             }
             traceStartMs = System.currentTimeMillis()
+            pausedAccumMs = 0L
             uiState.value = uiState.value.copy(phase = GhostPhase.TRACE)
             updateHud("Tap the $len tiles in order from START")
         }
@@ -182,25 +216,29 @@ private class GhostPathController(
 
     fun tapCell(index: Int) {
         val state = uiState.value
-        if (state.phase != GhostPhase.TRACE || isPaused || index in state.userPath) return
+        if (state.phase != GhostPhase.TRACE || isPaused || finished || index in state.userPath) return
         val nextUser = state.userPath + index
-        sensory.onTone(nextUser.size % 10)
         uiState.value = state.copy(userPath = nextUser)
 
         val expectedAtStep = state.path.getOrNull(nextUser.lastIndex)
         if (expectedAtStep != index || nextUser.size == state.path.size) {
             val correct = nextUser == state.path
-            val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - traceStartMs, baselineLatencyMs)
+            val rawRt = (System.currentTimeMillis() - traceStartMs - pausedAccumMs).coerceAtLeast(100L)
+            val rt = sensory.calibrator.normalizeReactionTime(rawRt, baselineLatencyMs)
             if (correct) sensory.onHit() else sensory.onError()
+            val preTier = staircase.currentTier
             staircase.recordTrial(correct, weight = 1.4f)
-            trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
+            trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, difficultyTier = preTier))
             uiState.value = uiState.value.copy(phase = GhostPhase.FEEDBACK, userPath = nextUser, lastCorrect = correct)
             updateHud(if (correct) "Exact route recalled!" else "Path diverged")
             job?.cancel()
             job = scope.launch {
                 delay(950L)
+                if (isPaused || finished) return@launch
                 nextRound()
             }
+        } else {
+            sensory.onTone(nextUser.size % 10)
         }
     }
 
@@ -209,18 +247,21 @@ private class GhostPathController(
             progressLabel = "Route $currentRound / $totalRounds",
             progressFraction = (currentRound - 1).coerceAtLeast(0).toFloat() / totalRounds.toFloat(),
             currentTier = staircase.currentTier,
-            accuracyPercent = (staircase.overallAccuracy * 100f).roundToInt(),
+            currentSkillLevel = staircase.skillLevel,
+            accuracyPercent = staircase.displayAccuracyPercent,
             statusHint = hint,
         )
     }
 
     private fun finishSession() {
+        finished = true
         _summary.value = GameSummary(
             gameId = GameId.GHOST_PATH,
             modeLabel = if (useRotation) "Rotated Viewpoint" else "Fixed Grid",
             accuracy = staircase.overallAccuracy,
             medianRtMs = TelemetryCalculator.medianReactionTimeMs(trials),
             endTier = staircase.currentTier,
+            endSkillLevel = staircase.skillLevel,
             trials = trials.toList(),
             customMetricLabel = "Routes Mastered",
             customMetricValue = "${trials.count { it.isCorrect }} / $totalRounds",
@@ -230,6 +271,7 @@ private class GhostPathController(
 
 class GhostPathPlugin @Inject constructor() : BrainGamePlugin {
     override val id = GameId.GHOST_PATH
+    override val defaultWarmupTrials: Int get() = 1
     override val title = "Ghost Path"
     override val category = CognitiveCategory.MEMORY
     override val accentColor = MindyColors.MemoryAmber
@@ -286,7 +328,7 @@ class GhostPathPlugin @Inject constructor() : BrainGamePlugin {
         val state by ctrl.uiState.collectAsState()
         val animatedRot by animateFloatAsState(
             targetValue = state.rotationDeg,
-            animationSpec = spring(dampingRatio = 0.82f, stiffness = 90f),
+            animationSpec = if (state.phase == GhostPhase.ROTATING) spring(dampingRatio = 0.82f, stiffness = 90f) else snap(),
             label = "ghostRot",
         )
 
@@ -311,6 +353,14 @@ class GhostPathPlugin @Inject constructor() : BrainGamePlugin {
                         .padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    // North-edge orientation landmark so players can track 90°/180°/270° turns
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(MindyColors.SpeedCyan.copy(alpha = 0.82f)),
+                    )
                     for (r in 0..3) {
                         Row(
                             modifier = Modifier
@@ -390,9 +440,19 @@ class GhostPathPlugin @Inject constructor() : BrainGamePlugin {
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     if (showPath && pathPos >= 0) {
-                                        Text("${pathPos + 1}", fontWeight = FontWeight.Bold, color = MindyColors.Obsidian)
+                                        Text(
+                                            "${pathPos + 1}",
+                                            fontWeight = FontWeight.Bold,
+                                            color = MindyColors.Obsidian,
+                                            modifier = Modifier.graphicsLayer { rotationZ = -animatedRot },
+                                        )
                                     } else if (userPos >= 0) {
-                                        Text("${userPos + 1}", fontWeight = FontWeight.Bold, color = MindyColors.Obsidian)
+                                        Text(
+                                            "${userPos + 1}",
+                                            fontWeight = FontWeight.Bold,
+                                            color = MindyColors.Obsidian,
+                                            modifier = Modifier.graphicsLayer { rotationZ = -animatedRot },
+                                        )
                                     }
                                 }
                             }

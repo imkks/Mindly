@@ -69,15 +69,19 @@ private class FragmentLinkController(
 ) : GameController {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val isInterference = modeId == "interference"
-    private val symbols = listOf("◆", "▲", "●", "✦", "■", "⬡", "◈", "✚")
+    private val symbols = listOf("◆", "▲", "●", "✦", "■", "⬡", "◈", "✚", "★", "⬢")
+    private val seenTileIndices = mutableSetOf<Int>()
+    private val symbolSeenAt = mutableMapOf<String, MutableSet<Int>>()
     private var swapsDone = 0
     private var maxSwaps = 0
     private var mismatchDelayMs = 680L
     private var locked = false
+    private var isPaused = false
+    private var finished = false
     private var startMs = 0L
     private val trials = mutableListOf<TrialEvent>()
 
-    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier))
+    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier, currentSkillLevel = staircase.skillLevel))
     override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
 
     private val _summary = MutableStateFlow<GameSummary?>(null)
@@ -95,8 +99,12 @@ private class FragmentLinkController(
         }
         mismatchDelayMs = DifficultyCurves.asymptoticDecayMs(skill, startMs = 740L, floorMs = 280L, halfLifeLevels = 5.5f)
         locked = false
+        isPaused = false
+        finished = false
         trials.clear()
-        val pairCount = DifficultyCurves.bandedInt(skill, floatArrayOf(2.4f, 6.5f), intArrayOf(3, 6, 8))
+        seenTileIndices.clear()
+        symbolSeenAt.clear()
+        val pairCount = DifficultyCurves.bandedInt(skill, floatArrayOf(2.4f, 6.5f, 10.2f), intArrayOf(3, 6, 8, 10))
         val deck = (symbols.take(pairCount) + symbols.take(pairCount))
             .shuffled()
             .mapIndexed { idx, sym -> PairTile(idx, sym) }
@@ -105,11 +113,19 @@ private class FragmentLinkController(
         updateHud("Match all $pairCount symbol pairs!")
     }
 
-    override fun pause() {}
-    override fun resume() { startMs = System.currentTimeMillis() }
-    override fun stop() { scope.cancel() }
+    override fun pause() { isPaused = true }
+    override fun resume() {
+        if (finished) return
+        isPaused = false
+        startMs = System.currentTimeMillis()
+    }
+    override fun stop() {
+        finished = true
+        scope.cancel()
+    }
 
     fun flipTile(index: Int) {
+        if (isPaused || finished) return
         val state = uiState.value
         if (locked || index in state.flippedIndices || state.tiles[index].isMatched) return
         sensory.haptics.rhythmPulse()
@@ -120,13 +136,29 @@ private class FragmentLinkController(
             locked = true
             val i1 = nextFlipped[0]
             val i2 = nextFlipped[1]
-            val isMatch = state.tiles[i1].symbol == state.tiles[i2].symbol
+            val sym1 = state.tiles[i1].symbol
+            val sym2 = state.tiles[i2].symbol
+            val isMatch = sym1 == sym2
             val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - startMs, baselineLatencyMs)
             startMs = System.currentTimeMillis()
             val moves = state.moves + 1
+            val tierBefore = staircase.currentTier
 
-            staircase.recordTrial(isMatch)
-            trials.add(TrialEvent(isCorrect = isMatch, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
+            // Only penalize staircase on genuine memory slips (not mandatory blind exploration flips)
+            val alreadySawBoth = (i1 in seenTileIndices) && (i2 in seenTileIndices)
+            val missedKnownPair = symbolSeenAt[sym1]?.any { it != i1 && !state.tiles[it].isMatched } == true
+            val isMemoryError = !isMatch && (alreadySawBoth || missedKnownPair)
+            if (isMatch) {
+                staircase.recordTrial(true, weight = 1.25f)
+            } else if (isMemoryError) {
+                staircase.recordTrial(false, weight = 1.25f)
+            }
+            trials.add(TrialEvent(isCorrect = isMatch, reactionTimeMs = rt, isLureTrial = isMemoryError, difficultyTier = tierBefore))
+
+            seenTileIndices.add(i1)
+            seenTileIndices.add(i2)
+            symbolSeenAt.getOrPut(sym1) { mutableSetOf() }.add(i1)
+            symbolSeenAt.getOrPut(sym2) { mutableSetOf() }.add(i2)
 
             scope.launch {
                 if (isMatch) {
@@ -139,11 +171,16 @@ private class FragmentLinkController(
                     val swapInterval = (state.totalPairs / (maxSwaps + 1)).coerceAtLeast(2)
                     if (isInterference && swapsDone < maxSwaps && pairs > 0 && pairs % swapInterval == 0 && pairs < state.totalPairs - 1) {
                         val unmatched = updated.indices.filter { !updated[it].isMatched }.shuffled()
-                        if (unmatched.size >= 2) {
-                            val a = unmatched[0]; val b = unmatched[1]
+                        val a = unmatched.firstOrNull()
+                        val b = if (a != null) unmatched.firstOrNull { updated[it].symbol != updated[a].symbol } else null
+                        if (a != null && b != null) {
                             val tmp = updated[a]
                             updated[a] = updated[b]
                             updated[b] = tmp
+                            // Swapped tiles are unknown again so discovering them isn't unfairly penalized
+                            seenTileIndices.remove(a)
+                            seenTileIndices.remove(b)
+                            symbolSeenAt.values.forEach { it.remove(a); it.remove(b) }
                             swapsDone++
                             swapNote = "Interference pulse: 2 unmatched tiles swapped!"
                             sensory.onRuleShift()
@@ -162,9 +199,10 @@ private class FragmentLinkController(
                 } else {
                     sensory.onError()
                     delay(mismatchDelayMs)
+                    if (finished) return@launch
                     uiState.value = uiState.value.copy(flippedIndices = emptyList(), moves = moves)
                     locked = false
-                    updateHud("Keep scanning — $moves moves")
+                    updateHud(if (isMemoryError) "Memory slip — $moves moves" else "Mapped — $moves moves")
                 }
             }
         }
@@ -176,19 +214,22 @@ private class FragmentLinkController(
             progressLabel = "${state.pairsFound} / ${state.totalPairs} pairs",
             progressFraction = state.pairsFound.toFloat() / state.totalPairs.toFloat().coerceAtLeast(1f),
             currentTier = staircase.currentTier,
-            accuracyPercent = (staircase.overallAccuracy * 100f).roundToInt(),
+            currentSkillLevel = staircase.skillLevel,
+            accuracyPercent = staircase.displayAccuracyPercent,
             statusHint = hint,
         )
     }
 
     private fun finishSession(moves: Int, pairs: Int) {
+        finished = true
         val eff = ((pairs.toFloat() / moves.coerceAtLeast(pairs).toFloat()) * 100f).roundToInt().coerceIn(0, 100)
         _summary.value = GameSummary(
             gameId = GameId.FRAGMENT_LINK,
-            modeLabel = if (isInterference) "Interference Pairs" else "Classic Pairs",
-            accuracy = eff / 100f,
+            modeLabel = if (isInterference) "Interference Pairs" else "Classic Concentration",
+            accuracy = staircase.overallAccuracy,
             medianRtMs = TelemetryCalculator.medianReactionTimeMs(trials),
             endTier = staircase.currentTier,
+            endSkillLevel = staircase.skillLevel,
             trials = trials.toList(),
             customMetricLabel = "Scan Efficiency",
             customMetricValue = "$eff% ($moves moves)",
@@ -201,6 +242,7 @@ class FragmentLinkPlugin @Inject constructor() : BrainGamePlugin {
     override val title = "Fragment Link"
     override val category = CognitiveCategory.MEMORY
     override val accentColor = MindyColors.MemoryAmber
+    override val defaultWarmupTrials: Int = 0
     override val instructionSummary =
         "Flip dark-glass tiles to pair identical glowing symbols. Interference mode swaps two unmatched tiles halfway through to test active updating!"
     override val modes = listOf(
@@ -209,7 +251,7 @@ class FragmentLinkPlugin @Inject constructor() : BrainGamePlugin {
     )
 
     override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
-        val pairs = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(2.4f, 6.5f), intArrayOf(3, 6, 8))
+        val pairs = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(2.4f, 6.5f, 10.2f), intArrayOf(3, 6, 8, 10))
         val swaps = if (modeId == "interference" && skillLevel >= 2.5f) {
             DifficultyCurves.bandedInt(skillLevel, floatArrayOf(6.0f, 9.5f), intArrayOf(1, 2, 3))
         } else {
@@ -256,16 +298,19 @@ class FragmentLinkPlugin @Inject constructor() : BrainGamePlugin {
                 cornerRadius = 22.dp,
                 borderColor = MindyColors.MetallicSilver.copy(alpha = 0.35f),
             ) {
+                val cols = if (state.tiles.size >= 16) 4 else 3
+                val rows = ((state.tiles.size + cols - 1) / cols).coerceAtLeast(1)
+                val rowGap = if (rows >= 5) 7.dp else 10.dp
+                val tileHeight = if (rows >= 5) 64.dp else 84.dp
+                val glyphSize = if (rows >= 5) 26.sp else 30.sp
                 Column(
                     modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(rowGap),
                 ) {
-                    val cols = if (state.tiles.size >= 16) 4 else 3
-                    val rows = ((state.tiles.size + cols - 1) / cols).coerceAtLeast(1)
                     for (r in 0 until rows) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(rowGap),
                         ) {
                             for (c in 0 until cols) {
                                 val idx = r * cols + c
@@ -281,14 +326,14 @@ class FragmentLinkPlugin @Inject constructor() : BrainGamePlugin {
                                     onClick = { ctrl.flipTile(idx) },
                                     modifier = Modifier
                                         .weight(1f)
-                                        .aspectRatio(1.05f),
-                                    height = 84.dp,
+                                        .aspectRatio(if (rows >= 5) 1.15f else 1.05f),
+                                    height = tileHeight,
                                     active = revealed,
                                     cornerRadius = 16.dp,
                                 ) {
                                     Text(
                                         text = if (revealed) tile.symbol else "·",
-                                        fontSize = 30.sp,
+                                        fontSize = glyphSize,
                                         fontWeight = FontWeight.Bold,
                                         color = when {
                                             tile.isMatched -> MindyColors.LogicEmerald

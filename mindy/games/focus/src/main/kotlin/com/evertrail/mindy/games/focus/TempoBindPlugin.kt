@@ -62,6 +62,7 @@ private data class TempoUiState(
 private class TempoBindController(
     private val staircase: AdaptiveStaircase,
     private val sensory: SensoryBridge,
+    private val baselineLatencyMs: Long,
 ) : GameController {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var bpm = DifficultyCurves.asymptoticApproach(staircase.startSkillLevel, start = 80f, ceiling = 136f, halfLifeLevels = 6.0f).roundToInt()
@@ -71,16 +72,18 @@ private class TempoBindController(
     private var totalBeats = guideBeats + blindBeats
     private fun currentToleranceMs(): Long =
         DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 180L, floorMs = 38L, halfLifeLevels = 5.5f)
+    private fun beatWeight(): Float = (10f / blindBeats.toFloat().coerceAtLeast(1f)).coerceIn(0.8f, 1.8f)
 
     private var elapsedSec = 0.0
     private var lastCueBeat = -1
     private var isRunning = false
     private var isPaused = false
     private val blindDriftsMs = mutableListOf<Long>()
+    private val scoredBeats = mutableSetOf<Int>()
     private val trials = mutableListOf<TrialEvent>()
     private var blindTaps = 0
 
-    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier))
+    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier, currentSkillLevel = staircase.skillLevel))
     override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
 
     private val _summary = MutableStateFlow<GameSummary?>(null)
@@ -97,6 +100,7 @@ private class TempoBindController(
         elapsedSec = 0.0
         lastCueBeat = -1
         blindDriftsMs.clear()
+        scoredBeats.clear()
         trials.clear()
         blindTaps = 0
         isRunning = true
@@ -123,6 +127,20 @@ private class TempoBindController(
             sensory.onTone(4)
         }
 
+        // Penalize skipped blind beats once their tolerance window has passed
+        val compensatedSec = (elapsedSec - (baselineLatencyMs.coerceIn(0L, 180L) / 1000.0)).coerceAtLeast(0.0)
+        val tolSec = currentToleranceMs() / 1000.0
+        val w = beatWeight()
+        for (b in guideBeats until totalBeats) {
+            if (b !in scoredBeats && compensatedSec > b * beatIntervalSec + tolSec + 0.04) {
+                scoredBeats.add(b)
+                val tierBefore = staircase.currentTier
+                staircase.recordTrial(false, weight = w)
+                trials.add(TrialEvent(isCorrect = false, reactionTimeMs = 0L, difficultyTier = tierBefore))
+                uiState.value = uiState.value.copy(lastDriftLabel = "MISSED", lastTapGood = false)
+            }
+        }
+
         uiState.value = uiState.value.copy(
             beatPhase = phase,
             isBlindPhase = isBlind,
@@ -133,29 +151,37 @@ private class TempoBindController(
             else "Visuals faded — hold the tempo!"
         )
 
-        if (beatNumber >= totalBeats + 1) {
+        if (compensatedSec >= (totalBeats - 1) * beatIntervalSec + tolSec + 0.12) {
             finishSession()
         }
     }
 
     fun onTap() {
         if (!isRunning || isPaused) return
-        val beatPos = elapsedSec / beatIntervalSec
+        // Compensate for device touch/display latency so Mastery ±38ms remains human-playable
+        val compensatedSec = (elapsedSec - (baselineLatencyMs.coerceIn(0L, 180L) / 1000.0)).coerceAtLeast(0.0)
+        val beatPos = compensatedSec / beatIntervalSec
         val nearestBeat = beatPos.roundToInt()
         val driftMs = ((beatPos - nearestBeat) * beatIntervalSec * 1000.0).roundToInt().toLong()
         val absDrift = abs(driftMs)
         val tolerance = currentToleranceMs()
         val good = absDrift <= tolerance
 
-        if (nearestBeat >= guideBeats) {
+        if (nearestBeat in guideBeats until totalBeats) {
+            // Deduplicate per beat index so rapid tap-spam cannot farm the staircase
+            if (!scoredBeats.add(nearestBeat)) {
+                sensory.haptics.rhythmPulse()
+                return
+            }
             blindTaps++
             blindDriftsMs.add(absDrift)
-            staircase.recordTrial(good)
+            val tierBefore = staircase.currentTier
+            staircase.recordTrial(good, weight = beatWeight())
             trials.add(
                 TrialEvent(
                     isCorrect = good,
                     reactionTimeMs = absDrift.coerceAtLeast(1L),
-                    difficultyTier = staircase.currentTier,
+                    difficultyTier = tierBefore,
                 )
             )
             sensory.haptics.rhythmPulse()
@@ -173,7 +199,8 @@ private class TempoBindController(
             progressLabel = if (state.isBlindPhase) "BLIND • $bpm BPM" else "SYNC • $bpm BPM",
             progressFraction = state.beatIndex.toFloat() / totalBeats.toFloat(),
             currentTier = staircase.currentTier,
-            accuracyPercent = (staircase.overallAccuracy * 100f).roundToInt(),
+            currentSkillLevel = staircase.skillLevel,
+            accuracyPercent = staircase.displayAccuracyPercent,
             statusHint = hint,
         )
     }
@@ -185,10 +212,11 @@ private class TempoBindController(
         val acc = if (trials.isEmpty()) 0f else staircase.overallAccuracy
         _summary.value = GameSummary(
             gameId = GameId.TEMPO_BIND,
-            modeLabel = "$bpm BPM Continuation",
+            modeLabel = "Blind Continuation",
             accuracy = acc,
             medianRtMs = meanDrift,
             endTier = staircase.currentTier,
+            endSkillLevel = staircase.skillLevel,
             trials = trials.toList(),
             customMetricLabel = "Mean Blind Timing Drift",
             customMetricValue = if (blindDriftsMs.isEmpty()) "—" else "$meanDrift ms",
@@ -234,7 +262,7 @@ class TempoBindPlugin @Inject constructor() : BrainGamePlugin {
         staircase: AdaptiveStaircase,
         sensory: SensoryBridge,
         baselineLatencyMs: Long,
-    ): GameController = TempoBindController(staircase, sensory)
+    ): GameController = TempoBindController(staircase, sensory, baselineLatencyMs)
 
     @Composable
     override fun GameViewport(controller: GameController, modifier: Modifier) {

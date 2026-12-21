@@ -45,6 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.evertrail.mindy.core.data.GameTierEntity
 import com.evertrail.mindy.core.designsystem.GameIconCatalog
 import com.evertrail.mindy.core.designsystem.LocalMindyPalette
 import com.evertrail.mindy.core.designsystem.MindyBodyFont
@@ -65,6 +66,7 @@ fun TrainScreen(
     selectedFilter: TrainFilter,
     onSelectFilter: (TrainFilter) -> Unit,
     savedTiers: Map<GameId, Int>,
+    savedProgress: Map<GameId, GameTierEntity> = emptyMap(),
     playedTodayIds: Set<GameId>,
     pluginsById: Map<GameId, BrainGamePlugin>,
     onLaunchGame: (GameId) -> Unit,
@@ -366,6 +368,7 @@ fun TrainScreen(
                         spec = spec,
                         plugin = pluginsById[spec.id],
                         tier = savedTiers[spec.id] ?: 1,
+                        progress = savedProgress[spec.id],
                         completedToday = spec.id in playedTodayIds,
                         onClick = { onLaunchGame(spec.id) },
                         modifier = Modifier.padding(horizontal = 20.dp),
@@ -381,6 +384,7 @@ private fun GameLibraryRow(
     spec: GameSpec,
     plugin: BrainGamePlugin?,
     tier: Int,
+    progress: GameTierEntity?,
     completedToday: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -393,7 +397,8 @@ private fun GameLibraryRow(
         spec.isCoreStarter -> "Core"
         else -> null
     }
-    val masteryBlocks = ((tier + 1) / 2).coerceIn(1, 5)
+    val isPlayed = progress != null && progress.sessionsPlayed > 0
+    val masteryBlocks = if (isPlayed) ((tier + 1) / 2).coerceIn(1, 5) else 0
 
     Surface(
         modifier = modifier
@@ -485,14 +490,14 @@ private fun GameLibraryRow(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
-                    text = DifficultyCurves.formatTierBadge(tier),
+                    text = if (isPlayed) DifficultyCurves.formatTierBadge(tier) else "New",
                     style = TextStyle(
                         fontFamily = MindyMonoFont,
-                        fontWeight = if (tier > 10) FontWeight.Medium else FontWeight.Normal,
+                        fontWeight = if (isPlayed && tier > 10) FontWeight.Medium else FontWeight.Normal,
                         fontSize = 12.sp,
                         lineHeight = 14.sp,
                         fontFeatureSettings = "tnum",
-                        color = if (tier > 10) accent else palette.textMuted,
+                        color = if (isPlayed && tier > 10) accent else palette.textMuted,
                     ),
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {

@@ -55,6 +55,7 @@ import com.evertrail.mindy.engine.gamehost.GameSummary
 import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -115,13 +116,16 @@ private class RuleSwitchController(
     private val trials = mutableListOf<TrialEvent>()
     private var paused = false
     private var finished = false
+    private var pauseStartMs = 0L
+    private var pausedAccumMs = 0L
+    private var job: Job? = null
     private var trialStartMs = 0L
     private var previousRule: SortRule? = null
 
     private val _state = MutableStateFlow(RuleSwitchState(totalTrials = totalTrials))
     val state: StateFlow<RuleSwitchState> = _state.asStateFlow()
 
-    private val _hudState = MutableStateFlow(GameHudState(progressLabel = "Trial 1 / $totalTrials", currentTier = staircase.currentTier))
+    private val _hudState = MutableStateFlow(GameHudState(progressLabel = "Trial 1 / $totalTrials", currentTier = staircase.currentTier, currentSkillLevel = staircase.skillLevel))
     override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
 
     private val _summary = MutableStateFlow<GameSummary?>(null)
@@ -130,22 +134,36 @@ private class RuleSwitchController(
     override fun start() {
         paused = false
         finished = false
+        pauseStartMs = 0L
+        pausedAccumMs = 0L
         previousRule = null
+        trials.clear()
         nextTrial(1)
     }
 
     override fun pause() {
+        if (paused || finished) return
         paused = true
+        pauseStartMs = System.currentTimeMillis()
+        job?.cancel()
     }
 
     override fun resume() {
-        if (finished) return
+        if (!paused || finished) return
         paused = false
-        trialStartMs = System.currentTimeMillis()
+        val delta = if (pauseStartMs > 0L) (System.currentTimeMillis() - pauseStartMs).coerceAtLeast(0L) else 0L
+        pauseStartMs = 0L
+        val cur = _state.value
+        if (cur.flashBinIdx != null) {
+            if (cur.trial >= totalTrials) finishSession() else nextTrial(cur.trial + 1)
+        } else {
+            pausedAccumMs += delta
+        }
     }
 
     override fun stop() {
         finished = true
+        job?.cancel()
         scope.cancel()
     }
 
@@ -168,18 +186,26 @@ private class RuleSwitchController(
         val switched = previousRule != null && activeRule != previousRule
         previousRule = activeRule
 
-        // Higher tiers increase multi-attribute conflict (avoid congruent cards where shape/color/count agree on one bin)
+        // Higher tiers increase full 3-way conflict (each dimension maps to a DIFFERENT bin — no 2-way congruence)
         val conflictBias = DifficultyCurves.asymptoticApproach(skill, start = 0.35f, ceiling = 0.92f, halfLifeLevels = 5.0f)
-        var shape = CardShape.entries.random()
-        var hue = CardHue.entries.random()
-        var count = (1..3).random()
-        if (Random.nextFloat() < conflictBias && shape.ordinal == hue.ordinal && hue.ordinal == count - 1) {
-            hue = CardHue.entries[(hue.ordinal + 1) % 3]
+        val shape: CardShape
+        val hue: CardHue
+        val count: Int
+        if (Random.nextFloat() < conflictBias) {
+            val perm = listOf(0, 1, 2).shuffled()
+            shape = CardShape.entries[perm[0]]
+            hue = CardHue.entries[perm[1]]
+            count = perm[2] + 1
+        } else {
+            shape = CardShape.entries.random()
+            hue = CardHue.entries.random()
+            count = (1..3).random()
         }
         val stim = SortCard(shape, hue, count, "")
 
         if (switched) sensory.onRuleShift()
 
+        pausedAccumMs = 0L
         trialStartMs = System.currentTimeMillis()
         _state.value = RuleSwitchState(
             activeRule = activeRule,
@@ -204,9 +230,11 @@ private class RuleSwitchController(
             SortRule.COUNT -> stim.count == bin.count
         }
         val now = System.currentTimeMillis()
-        val rt = (now - trialStartMs - baselineLatencyMs).coerceAtLeast(100L)
+        val rawRt = (now - trialStartMs - pausedAccumMs).coerceAtLeast(100L)
+        val rt = sensory.calibrator.normalizeReactionTime(rawRt, baselineLatencyMs)
 
         if (correct) sensory.onHit() else sensory.onError()
+        val preTier = staircase.currentTier
         val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 2100L, floorMs = 640L, halfLifeLevels = 5.5f)
         staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt)
         trials.add(
@@ -214,7 +242,7 @@ private class RuleSwitchController(
                 isCorrect = correct,
                 reactionTimeMs = rt,
                 isSwitchTrial = cur.isSwitchTrial,
-                difficultyTier = staircase.currentTier,
+                difficultyTier = preTier,
                 timestampMs = now,
             ),
         )
@@ -226,9 +254,10 @@ private class RuleSwitchController(
         )
         pushHud(cur.trial)
 
-        scope.launch {
+        job?.cancel()
+        job = scope.launch {
             delay(if (modeId == "rapid") 200L else 300L)
-            if (finished) return@launch
+            if (paused || finished) return@launch
             if (cur.trial >= totalTrials) {
                 finishSession()
             } else {
@@ -238,12 +267,12 @@ private class RuleSwitchController(
     }
 
     private fun pushHud(trialNum: Int) {
-        val acc = if (trials.isEmpty()) 100 else (staircase.overallAccuracy * 100f).roundToInt()
         _hudState.value = GameHudState(
             progressLabel = "Trial $trialNum / $totalTrials",
             progressFraction = ((trialNum - 1).toFloat() / totalTrials).coerceIn(0f, 1f),
             currentTier = staircase.currentTier,
-            accuracyPercent = acc,
+            currentSkillLevel = staircase.skillLevel,
+            accuracyPercent = staircase.displayAccuracyPercent,
         )
     }
 
@@ -256,6 +285,7 @@ private class RuleSwitchController(
             progressLabel = "Complete",
             progressFraction = 1f,
             currentTier = staircase.currentTier,
+            currentSkillLevel = staircase.skillLevel,
             accuracyPercent = (acc * 100f).roundToInt(),
             isFinished = true,
         )
@@ -265,6 +295,7 @@ private class RuleSwitchController(
             accuracy = acc,
             medianRtMs = median,
             endTier = staircase.currentTier,
+            endSkillLevel = staircase.skillLevel,
             trials = trials.toList(),
             customMetricLabel = "SWITCH COST",
             customMetricValue = switchCost?.let { "$it ms" } ?: "—",

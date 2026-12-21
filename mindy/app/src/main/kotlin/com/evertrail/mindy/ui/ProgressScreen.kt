@@ -308,7 +308,7 @@ fun ProgressScreen(
                             ),
                             BiomarkerRowSpec(
                                 label = "Working span",
-                                value = biomarkers.workingSpanLevel?.let { "T${it.roundToInt()}" } ?: "—",
+                                value = biomarkers.workingSpanLevel?.let { DifficultyCurves.formatTierBadge(it.roundToInt()) } ?: "—",
                                 status = when (val lvl = biomarkers.workingSpanLevel) {
                                     null -> "Pending"
                                     else -> if (lvl >= 4f) "Sharp" else if (lvl >= 2f) "Steady" else "Building"

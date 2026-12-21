@@ -101,4 +101,45 @@ class AdaptiveStaircaseTest {
         assertTrue("Should advance into Mastery 11+", fast.currentTier >= 11)
         assertTrue("Mastery level should be >= 1", fast.masteryLevel >= 1)
     }
+
+    @Test
+    fun displayAccuracyPercentReturns100BeforeFirstTrial() {
+        val staircase = AdaptiveStaircase.continuous(initialSkill = 2.0f)
+        assertEquals(0f, staircase.overallAccuracy, 0.001f)
+        assertEquals(100, staircase.displayAccuracyPercent)
+        staircase.recordTrial(false)
+        assertEquals(0, staircase.displayAccuracyPercent)
+        staircase.recordTrial(true)
+        assertEquals(50, staircase.displayAccuracyPercent)
+    }
+
+    @Test
+    fun continuousStaircaseCapsDownwardDropPerSession() {
+        val staircase = AdaptiveStaircase.continuous(initialSkill = 6.0f, sessionsPlayed = 5)
+        repeat(24) { staircase.recordTrial(false) }
+        assertEquals(4.4f, staircase.skillLevel, 0.01f)
+        assertEquals(4, staircase.currentTier)
+    }
+
+    @Test
+    fun recordSessionResultHandlesSingleBoardAndCustomEquilibrium() {
+        val biasUp = AdaptiveStaircase.continuous(initialSkill = 2.0f, sessionsPlayed = 5)
+        biasUp.recordSessionResult(scoreRatio = 0.68f, targetEquilibrium = 0.52f, maxGain = 1.15f, maxLoss = 0.70f)
+        assertTrue("68% evasion should climb above 2.0, was ${biasUp.skillLevel}", biasUp.skillLevel > 2.2f)
+
+        val biasDown = AdaptiveStaircase.continuous(initialSkill = 4.0f, sessionsPlayed = 5)
+        biasDown.recordSessionResult(scoreRatio = 0.35f, targetEquilibrium = 0.52f, maxGain = 1.15f, maxLoss = 0.70f)
+        assertTrue("35% evasion should drop below 4.0, was ${biasDown.skillLevel}", biasDown.skillLevel < 3.8f)
+
+        val singleBoardWin = AdaptiveStaircase.continuous(initialSkill = 5.0f, sessionsPlayed = 5)
+        singleBoardWin.recordSessionResult(
+            scoreRatio = 1.0f,
+            targetEquilibrium = 0.86f,
+            reactionTimeMs = 450L,
+            targetRtMs = 500L,
+            maxGain = 1.05f,
+            maxLoss = 0.65f,
+        )
+        assertTrue("Perfect 1-board run should climb meaningfully, was ${singleBoardWin.skillLevel}", singleBoardWin.skillLevel >= 5.9f)
+    }
 }

@@ -67,12 +67,17 @@ private class RapidCompareController(
 ) : GameController {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val totalTrials = 20
+    private val collinearEdges = setOf(0 to 2, 3 to 5, 6 to 8, 0 to 6, 1 to 7, 2 to 8, 0 to 8, 2 to 6)
     private var currentTrial = 0
     private var areSame = true
     private var trialStartMs = 0L
+    private var pauseStartMs = 0L
+    private var pausedAccumMs = 0L
+    private var isPaused = false
+    private var finished = false
     private val trials = mutableListOf<TrialEvent>()
 
-    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier))
+    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier, currentSkillLevel = staircase.skillLevel))
     override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
 
     private val _summary = MutableStateFlow<GameSummary?>(null)
@@ -82,24 +87,45 @@ private class RapidCompareController(
 
     override fun start() {
         currentTrial = 0
+        isPaused = false
+        finished = false
+        pauseStartMs = 0L
+        pausedAccumMs = 0L
         trials.clear()
         nextTrial()
     }
 
-    override fun pause() {}
-    override fun resume() { trialStartMs = System.currentTimeMillis() }
-    override fun stop() { scope.cancel() }
+    override fun pause() {
+        if (isPaused || finished) return
+        isPaused = true
+        pauseStartMs = System.currentTimeMillis()
+    }
+
+    override fun resume() {
+        if (!isPaused || finished) return
+        isPaused = false
+        if (pauseStartMs > 0L) {
+            pausedAccumMs += (System.currentTimeMillis() - pauseStartMs).coerceAtLeast(0L)
+            pauseStartMs = 0L
+        }
+    }
+
+    override fun stop() {
+        finished = true
+        scope.cancel()
+    }
 
     private fun generateGlyph(segmentCount: Int): ConstellationGlyph {
         val edges = mutableSetOf<Pair<Int, Int>>()
         val dots = mutableSetOf<Int>()
         var attempts = 0
-        while (edges.size < segmentCount && attempts < 40) {
+        while (edges.size < segmentCount && attempts < 80) {
             attempts++
             val a = Random.nextInt(9)
             val b = Random.nextInt(9)
             if (a == b) continue
             val pair = if (a < b) a to b else b to a
+            if (pair in collinearEdges) continue
             if (edges.add(pair)) {
                 dots.add(a)
                 dots.add(b)
@@ -109,30 +135,25 @@ private class RapidCompareController(
     }
 
     private fun mutateGlyph(base: ConstellationGlyph): ConstellationGlyph {
-        val newEdges = base.edges.toMutableSet()
-        val changeCount = if (staircase.effectiveSkillLevel >= 2.8f) 1 else 2
-        repeat(changeCount) {
-            val drop = newEdges.randomOrNull()
-            if (drop != null) newEdges.remove(drop)
-            var added = false
-            var tries = 0
-            while (!added && tries < 30) {
-                tries++
-                val a = Random.nextInt(9)
-                val b = Random.nextInt(9)
-                if (a == b) continue
-                val pair = if (a < b) a to b else b to a
-                if (pair !in base.edges && pair !in newEdges) {
-                    newEdges.add(pair)
-                    added = true
+        val changeCount = (if (staircase.effectiveSkillLevel >= 2.8f) 1 else 2).coerceAtMost(base.edges.size)
+        val dropped = base.edges.shuffled().take(changeCount).toSet()
+        val newEdges = (base.edges - dropped).toMutableSet()
+        val candidates = mutableListOf<Pair<Int, Int>>()
+        for (a in 0 until 9) {
+            for (b in a + 1 until 9) {
+                val pair = a to b
+                if (pair !in collinearEdges && pair !in base.edges) {
+                    candidates.add(pair)
                 }
             }
         }
+        candidates.shuffled().take(changeCount).forEach { newEdges.add(it) }
         val newDots = newEdges.flatMap { listOf(it.first, it.second) }.toSet()
         return ConstellationGlyph(newDots, newEdges)
     }
 
     private fun nextTrial() {
+        if (finished) return
         if (currentTrial >= totalTrials) {
             finishSession()
             return
@@ -142,29 +163,37 @@ private class RapidCompareController(
         val left = generateGlyph(segs)
         areSame = Random.nextBoolean()
         val right = if (areSame) left else mutateGlyph(left)
+        pausedAccumMs = 0L
         trialStartMs = System.currentTimeMillis()
         uiState.value = RapidCompareUiState(left = left, right = right, lastCorrect = uiState.value.lastCorrect)
         _hudState.value = GameHudState(
             progressLabel = "Pair $currentTrial / $totalTrials",
             progressFraction = (currentTrial - 1).coerceAtLeast(0).toFloat() / totalTrials.toFloat(),
             currentTier = staircase.currentTier,
-            accuracyPercent = (staircase.overallAccuracy * 100f).roundToInt(),
+            currentSkillLevel = staircase.skillLevel,
+            accuracyPercent = staircase.displayAccuracyPercent,
             statusHint = "Are both constellations identical?",
         )
     }
 
     fun respond(userSaysSame: Boolean) {
-        val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - trialStartMs, baselineLatencyMs)
+        if (isPaused || finished) return
+        val rawRt = (System.currentTimeMillis() - trialStartMs - pausedAccumMs).coerceAtLeast(80L)
+        val rt = sensory.calibrator.normalizeReactionTime(rawRt, baselineLatencyMs)
         val correct = userSaysSame == areSame
         if (correct) sensory.onHit() else sensory.onError()
-        val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 1700L, floorMs = 520L, halfLifeLevels = 5.5f)
+        val skill = staircase.effectiveSkillLevel
+        val segs = uiState.value.left.edges.size.coerceAtLeast(2)
+        val preTier = staircase.currentTier
+        val targetRt = segs * DifficultyCurves.asymptoticDecayMs(skill, startMs = 380L, floorMs = 150L, halfLifeLevels = 5.5f) + 450L
         staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt)
-        trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
+        trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, difficultyTier = preTier))
         uiState.value = uiState.value.copy(lastCorrect = correct)
         nextTrial()
     }
 
     private fun finishSession() {
+        finished = true
         val acc = staircase.overallAccuracy
         val medRt = TelemetryCalculator.medianReactionTimeMs(trials)
         val calibration = when {
@@ -174,10 +203,11 @@ private class RapidCompareController(
         }
         _summary.value = GameSummary(
             gameId = GameId.RAPID_COMPARE,
-            modeLabel = "Speed Discrimination",
+            modeLabel = "Constellation Check",
             accuracy = acc,
             medianRtMs = medRt,
             endTier = staircase.currentTier,
+            endSkillLevel = staircase.skillLevel,
             trials = trials.toList(),
             customMetricLabel = "Speed–Accuracy Style",
             customMetricValue = calibration,
@@ -199,7 +229,7 @@ class RapidComparePlugin @Inject constructor() : BrainGamePlugin {
     override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
         val segs = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(2.0f, 3.8f, 5.5f, 7.5f, 9.5f, 11.5f), intArrayOf(2, 3, 4, 5, 6, 7, 8))
         val diff = if (skillLevel >= 2.8f) "1 edge" else "2 edges"
-        val pace = DifficultyCurves.asymptoticDecayMs(skillLevel, 1700L, 520L, 5.5f)
+        val pace = segs * DifficultyCurves.asymptoticDecayMs(skillLevel, 380L, 150L, 5.5f) + 450L
         return listOf(
             ParameterStat("Segments", "$segs"),
             ParameterStat("Mutation", diff),

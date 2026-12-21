@@ -79,14 +79,18 @@ private class BiasMirrorController(
     private val baselineLatencyMs: Long,
 ) : GameController {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val aiOrder = DifficultyCurves.bandedInt(staircase.startSkillLevel, floatArrayOf(2.5f, 5.5f, 9.0f), intArrayOf(1, 2, 3, 4))
-    private val predictor = MarkovBiasPredictor(maxOrder = aiOrder)
+    private val predictor = MarkovBiasPredictor(maxOrder = 4)
     private val totalRounds = 25
     private var nextPrediction: Pair<Int, Float> = 0 to 0.52f
     private var roundStartMs = 0L
+    private var paused = false
+    private var finished = false
     private val trials = mutableListOf<TrialEvent>()
 
-    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier))
+    private fun currentAiOrder(): Int =
+        DifficultyCurves.bandedInt(staircase.effectiveSkillLevel, floatArrayOf(2.5f, 5.5f, 9.0f), intArrayOf(1, 2, 3, 4))
+
+    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier, currentSkillLevel = staircase.skillLevel))
     override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
 
     private val _summary = MutableStateFlow<GameSummary?>(null)
@@ -95,29 +99,37 @@ private class BiasMirrorController(
     val uiState = MutableStateFlow(BiasMirrorUiState(totalRounds = totalRounds))
 
     override fun start() {
+        paused = false
+        finished = false
         predictor.reset()
         trials.clear()
-        nextPrediction = predictor.predictNextWithConfidence()
+        nextPrediction = predictor.predictNextWithConfidence(currentAiOrder())
         roundStartMs = System.currentTimeMillis()
         updateHud("Try to stay unpredictable!")
     }
 
-    override fun pause() {}
-    override fun resume() { roundStartMs = System.currentTimeMillis() }
-    override fun stop() { scope.cancel() }
+    override fun pause() { paused = true }
+    override fun resume() {
+        if (finished) return
+        paused = false
+        roundStartMs = System.currentTimeMillis()
+    }
+    override fun stop() {
+        finished = true
+        scope.cancel()
+    }
 
     fun choose(side: Int) { // 0 = Left, 1 = Right
-        if (predictor.totalRounds >= totalRounds) return
+        if (paused || finished || predictor.totalRounds >= totalRounds) return
         val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - roundStartMs, baselineLatencyMs)
         val (aiPred, _) = nextPrediction
+        val tierBefore = staircase.currentTier
         val evaded = predictor.recordRound(playerChoice = side, aiPrediction = aiPred, reactionTimeMs = rt)
 
         if (evaded) sensory.onHit() else sensory.onError()
-        val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 2600L, floorMs = 820L, halfLifeLevels = 5.5f)
-        staircase.recordTrial(evaded, reactionTimeMs = rt, targetRtMs = targetRt)
-        trials.add(TrialEvent(isCorrect = evaded, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
+        trials.add(TrialEvent(isCorrect = evaded, reactionTimeMs = rt, difficultyTier = tierBefore))
 
-        val upcoming = predictor.predictNextWithConfidence()
+        val upcoming = predictor.predictNextWithConfidence(currentAiOrder())
         nextPrediction = upcoming
         roundStartMs = System.currentTimeMillis()
 
@@ -148,19 +160,34 @@ private class BiasMirrorController(
             progressLabel = "Move ${predictor.totalRounds} / $totalRounds",
             progressFraction = predictor.totalRounds.toFloat() / totalRounds.toFloat(),
             currentTier = staircase.currentTier,
+            currentSkillLevel = staircase.skillLevel,
             accuracyPercent = (predictor.playerEvasionRate * 100f).roundToInt(),
             statusHint = hint,
         )
     }
 
     private fun finishSession() {
+        finished = true
+        val medRt = TelemetryCalculator.medianReactionTimeMs(trials)
+        val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 2600L, floorMs = 820L, halfLifeLevels = 5.5f)
+        // Binary random evasion equilibrates at ~50%, so grade against a 52% equilibrium
+        // rather than the standard 80% staircase (which mathematically pinned players at L1).
+        staircase.recordSessionResult(
+            scoreRatio = predictor.playerEvasionRate,
+            targetEquilibrium = 0.52f,
+            reactionTimeMs = medRt,
+            targetRtMs = targetRt,
+            maxGain = 1.15f,
+            maxLoss = 0.70f,
+        )
         val evasionPct = (predictor.playerEvasionRate * 100f).roundToInt()
         _summary.value = GameSummary(
             gameId = GameId.BIAS_MIRROR,
             modeLabel = "Markov AI Duel",
             accuracy = predictor.playerEvasionRate,
-            medianRtMs = TelemetryCalculator.medianReactionTimeMs(trials),
+            medianRtMs = medRt,
             endTier = staircase.currentTier,
+            endSkillLevel = staircase.skillLevel,
             trials = trials.toList(),
             customMetricLabel = "Evasion Rate (50% = Random)",
             customMetricValue = "$evasionPct%",

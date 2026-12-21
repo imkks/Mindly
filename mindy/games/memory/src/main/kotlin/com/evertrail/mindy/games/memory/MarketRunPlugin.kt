@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,6 +52,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.util.Locale
 import javax.inject.Inject
 import kotlin.math.roundToInt
 
@@ -74,15 +77,21 @@ private class MarketRunController(
     private val itemPool = listOf(
         "Oats", "Almonds", "Matcha", "Olive Oil", "Lemons", "Blueberries",
         "Greek Yogurt", "Spinach", "Sourdough", "Walnuts", "Ginger", "Dark Cocoa",
+        "Avocado", "Quinoa", "Chia Seeds", "Honey", "Cinnamon", "Peaches",
+        "Basmati", "Lentils", "Turmeric", "Mint", "Cashews", "Tomatoes",
+        "Garlic", "Basil", "Figs", "Pistachio", "Sea Salt", "Thyme",
+        "Kale", "Carrots", "Apples", "Cardamom", "Tahini", "Rosemary",
     )
-    private val totalRounds = if (isThreadMode) 1 else 3
+    private val totalRounds = if (isThreadMode) 1 else 4
     private var currentRound = 0
     private var job: Job? = null
+    private var isPaused = false
+    private var finished = false
     private var shopStartMs = 0L
     private val trials = mutableListOf<TrialEvent>()
     private var lastPlantedTokens: List<String> = emptyList()
 
-    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier))
+    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier, currentSkillLevel = staircase.skillLevel))
     override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
 
     private val _summary = MutableStateFlow<GameSummary?>(null)
@@ -92,15 +101,39 @@ private class MarketRunController(
 
     override fun start() {
         currentRound = 0
+        isPaused = false
+        finished = false
         trials.clear()
         startRound()
     }
 
-    override fun pause() { job?.cancel() }
-    override fun resume() {
-        if (uiState.value.phase == MarketPhase.STUDY) startRound()
+    override fun pause() {
+        isPaused = true
+        job?.cancel()
     }
+
+    override fun resume() {
+        if (!isPaused || finished) return
+        isPaused = false
+        when (uiState.value.phase) {
+            MarketPhase.STUDY -> if (!isThreadMode) {
+                val studyMs = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 6000L, floorMs = 2400L, halfLifeLevels = 5.5f)
+                job?.cancel()
+                job = scope.launch {
+                    delay(studyMs)
+                    if (isPaused || finished) return@launch
+                    shopStartMs = System.currentTimeMillis()
+                    uiState.value = uiState.value.copy(phase = MarketPhase.SHOPPING)
+                    updateHud("Select all ${uiState.value.targetList.size} items from the aisle")
+                }
+            }
+            MarketPhase.FEEDBACK -> startRound()
+            MarketPhase.SHOPPING -> shopStartMs = System.currentTimeMillis()
+        }
+    }
+
     override fun stop() {
+        finished = true
         job?.cancel()
         scope.cancel()
     }
@@ -120,8 +153,8 @@ private class MarketRunController(
         val studyMs = DifficultyCurves.asymptoticDecayMs(skill, startMs = 6000L, floorMs = 2400L, halfLifeLevels = 5.5f)
         val targets = itemPool.shuffled().take(count)
         lastPlantedTokens = targets
-        val aisleSize = (count + DifficultyCurves.bandedInt(skill, floatArrayOf(3.0f, 6.0f), intArrayOf(4, 6, 8))).coerceAtMost(itemPool.size)
-        val decoys = itemPool.filter { it !in targets }.shuffled().take((aisleSize - count).coerceAtLeast(2))
+        val decoyCount = DifficultyCurves.bandedInt(skill, floatArrayOf(3.0f, 6.0f, 9.5f), intArrayOf(4, 6, 8, 9))
+        val decoys = itemPool.filter { it !in targets }.shuffled().take(decoyCount)
         val aisle = (targets + decoys).shuffled()
 
         uiState.value = MarketUiState(
@@ -140,6 +173,7 @@ private class MarketRunController(
             job?.cancel()
             job = scope.launch {
                 delay(studyMs)
+                if (isPaused || finished) return@launch
                 shopStartMs = System.currentTimeMillis()
                 uiState.value = uiState.value.copy(phase = MarketPhase.SHOPPING)
                 updateHud("Select all $count items from the aisle")
@@ -148,17 +182,18 @@ private class MarketRunController(
     }
 
     fun lockThreadNow() {
-        if (!isThreadMode) return
+        if (!isThreadMode || isPaused || finished) return
+        finished = true
         sensory.onRuleShift()
-        staircase.recordTrial(true)
-        trials.add(TrialEvent(isCorrect = true, reactionTimeMs = 1L, difficultyTier = staircase.currentTier))
+        // Planting a thread does not test recall yet, so do not inflate Market Run's skillLevel.
         _summary.value = GameSummary(
             gameId = GameId.MARKET_RUN,
-            modeLabel = "Memory Thread Planted",
+            modeLabel = "Memory Thread (Delayed)",
             accuracy = 1f,
             medianRtMs = 0L,
             endTier = staircase.currentTier,
-            trials = trials.toList(),
+            endSkillLevel = staircase.skillLevel,
+            trials = emptyList(),
             customMetricLabel = "Thread Status",
             customMetricValue = "Incubating (${lastPlantedTokens.size} items)",
             plantedThreadTokens = lastPlantedTokens,
@@ -167,6 +202,7 @@ private class MarketRunController(
     }
 
     fun toggleAisleItem(item: String) {
+        if (isPaused || finished) return
         val state = uiState.value
         if (state.phase != MarketPhase.SHOPPING) return
         val next = if (item in state.selectedItems) state.selectedItems - item else state.selectedItems + item
@@ -175,19 +211,22 @@ private class MarketRunController(
     }
 
     fun submitBasket() {
+        if (isPaused || finished) return
         val state = uiState.value
         if (state.phase != MarketPhase.SHOPPING) return
         val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - shopStartMs, baselineLatencyMs)
         val correct = state.selectedItems == state.targetList.toSet()
         if (correct) sensory.onHit() else sensory.onError()
+        val tierBefore = staircase.currentTier
         staircase.recordTrial(correct, weight = 1.6f)
-        trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
+        trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, difficultyTier = tierBefore))
         uiState.value = state.copy(phase = MarketPhase.FEEDBACK)
         val hits = state.selectedItems.count { it in state.targetList }
         updateHud(if (correct) "Exact basket!" else "Got $hits/${state.targetList.size} — watch decoys")
         job?.cancel()
         job = scope.launch {
             delay(1300L)
+            if (isPaused || finished) return@launch
             startRound()
         }
     }
@@ -197,18 +236,21 @@ private class MarketRunController(
             progressLabel = if (isThreadMode) "Delayed Thread" else "Trip $currentRound / $totalRounds",
             progressFraction = (currentRound - 1).coerceAtLeast(0).toFloat() / totalRounds.toFloat(),
             currentTier = staircase.currentTier,
-            accuracyPercent = (staircase.overallAccuracy * 100f).roundToInt(),
+            currentSkillLevel = staircase.skillLevel,
+            accuracyPercent = staircase.displayAccuracyPercent,
             statusHint = hint,
         )
     }
 
     private fun finishSession() {
+        finished = true
         _summary.value = GameSummary(
             gameId = GameId.MARKET_RUN,
             modeLabel = "Quick Market",
             accuracy = staircase.overallAccuracy,
             medianRtMs = TelemetryCalculator.medianReactionTimeMs(trials),
             endTier = staircase.currentTier,
+            endSkillLevel = staircase.skillLevel,
             trials = trials.toList(),
             customMetricLabel = "List Chunking Trips",
             customMetricValue = "${trials.count { it.isCorrect }} / $totalRounds perfect",
@@ -221,25 +263,30 @@ class MarketRunPlugin @Inject constructor() : BrainGamePlugin {
     override val title = "Market Run"
     override val category = CognitiveCategory.MEMORY
     override val accentColor = MindyColors.MemoryAmber
+    override val defaultWarmupTrials: Int = 0
     override val instructionSummary =
         "Memorize a compact errand list and pick ONLY those items among distractors — or plant it as a Cross-Game Memory Thread to recall after playing other games!"
     override val modes = listOf(
-        GameModeOption("quick", "Quick Market", "3 rapid list-study and aisle retrieval trips."),
+        GameModeOption("quick", "Quick Market", "4 rapid list-study and aisle retrieval trips."),
         GameModeOption("thread", "Memory Thread (Delayed)", "Plants a list to recall later from the Library."),
     )
     override val supportsMemoryThread = true
 
     override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
-        val items = if (modeId == "thread") {
-            DifficultyCurves.bandedInt(skillLevel, floatArrayOf(4.0f, 8.0f), intArrayOf(3, 4, 5))
+        return if (modeId == "thread") {
+            val items = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(4.0f, 8.0f), intArrayOf(3, 4, 5))
+            listOf(
+                ParameterStat("List size", "$items items"),
+                ParameterStat("Recall delay", "Cross-game"),
+            )
         } else {
-            DifficultyCurves.bandedInt(skillLevel, floatArrayOf(2.5f, 4.8f, 7.2f, 9.5f), intArrayOf(3, 4, 5, 6, 7))
+            val items = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(2.5f, 4.8f, 7.2f, 9.5f), intArrayOf(3, 4, 5, 6, 7))
+            val studySec = DifficultyCurves.asymptoticDecayMs(skillLevel, 6000L, 2400L, 5.5f) / 1000f
+            listOf(
+                ParameterStat("List size", "$items items"),
+                ParameterStat("Study time", String.format(Locale.US, "%.1fs", studySec)),
+            )
         }
-        val studySec = DifficultyCurves.asymptoticDecayMs(skillLevel, 6000L, 2400L, 5.5f) / 1000f
-        return listOf(
-            ParameterStat("List size", "$items items"),
-            ParameterStat("Study time", "${"%.1f".format(studySec)}s"),
-        )
     }
 
     @Composable
@@ -288,9 +335,10 @@ class MarketRunPlugin @Inject constructor() : BrainGamePlugin {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .verticalScroll(rememberScrollState())
                                     .padding(20.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 GlowPill(
                                     text = if (state.isThreadMode) "DELAYED MEMORY ANCHOR" else "MEMORIZE LIST",
@@ -331,7 +379,9 @@ class MarketRunPlugin @Inject constructor() : BrainGamePlugin {
 
                 MarketPhase.SHOPPING, MarketPhase.FEEDBACK -> {
                     Column(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
                     ) {
                         state.aisleItems.chunked(2).forEach { rowItems ->

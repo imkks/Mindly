@@ -70,6 +70,9 @@ interface BrainGamePlugin {
     val modes: List<GameModeOption>
     val supportsMemoryThread: Boolean get() = false
 
+    /** Number of initial warmup trials offset gently below [AdaptiveStaircase.skillLevel]. */
+    val defaultWarmupTrials: Int get() = 2
+
     /**
      * Returns 2–3 human-readable difficulty parameters for the given continuous [skillLevel]
      * and [modeId], displayed on Briefing and Session Summary screens so users can see the

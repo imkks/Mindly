@@ -65,6 +65,7 @@ private data class LexUiState(
     val rule: LexRule = LexRule.LIVING,
     val word: String = "Owl",
     val isSwitchTrial: Boolean = false,
+    val lastCorrect: Boolean? = null,
 )
 
 private class RapidLexiconController(
@@ -74,25 +75,48 @@ private class RapidLexiconController(
 ) : GameController {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val bank = listOf(
+        // Living & Concrete (20: 10 vowel-start, 10 consonant-start)
         LexWord("Owl", true, true), LexWord("Oak", true, true), LexWord("Eagle", true, true),
-        LexWord("Otter", true, true), LexWord("Tiger", true, true), LexWord("Ant", true, true),
-        LexWord("Maple", true, true), LexWord("Whale", true, true), LexWord("Orchid", true, true),
-        LexWord("Hammer", false, true), LexWord("Apple", false, true), LexWord("Anchor", false, true),
-        LexWord("Bridge", false, true), LexWord("Lantern", false, true), LexWord("Iceberg", false, true),
-        LexWord("Pencil", false, true), LexWord("Oven", false, true), LexWord("Guitar", false, true),
-        LexWord("Honor", false, false), LexWord("Envy", false, false), LexWord("Trust", false, false),
-        LexWord("Idea", false, false), LexWord("Justice", false, false), LexWord("Awe", false, false),
-        LexWord("Freedom", false, false), LexWord("Effort", false, false), LexWord("Logic", false, false),
+        LexWord("Otter", true, true), LexWord("Ant", true, true), LexWord("Orchid", true, true),
+        LexWord("Iris", true, true), LexWord("Elm", true, true), LexWord("Iguana", true, true),
+        LexWord("Algae", true, true),
+        LexWord("Tiger", true, true), LexWord("Maple", true, true), LexWord("Whale", true, true),
+        LexWord("Falcon", true, true), LexWord("Badger", true, true), LexWord("Cedar", true, true),
+        LexWord("Lotus", true, true), LexWord("Gecko", true, true), LexWord("Fern", true, true),
+        LexWord("Shark", true, true),
+        // Non-Living & Concrete (20: 10 vowel-start, 10 consonant-start)
+        LexWord("Anvil", false, true), LexWord("Anchor", false, true), LexWord("Iceberg", false, true),
+        LexWord("Oven", false, true), LexWord("Arrow", false, true), LexWord("Easel", false, true),
+        LexWord("Oar", false, true), LexWord("Igloo", false, true), LexWord("Urn", false, true),
+        LexWord("Axle", false, true),
+        LexWord("Hammer", false, true), LexWord("Bridge", false, true), LexWord("Lantern", false, true),
+        LexWord("Pencil", false, true), LexWord("Guitar", false, true), LexWord("Compass", false, true),
+        LexWord("Kettle", false, true), LexWord("Helmet", false, true), LexWord("Marble", false, true),
+        LexWord("Brick", false, true),
+        // Non-Living & Abstract (20: 10 vowel-start, 10 consonant-start)
+        LexWord("Anger", false, false), LexWord("Envy", false, false), LexWord("Idea", false, false),
+        LexWord("Awe", false, false), LexWord("Effort", false, false), LexWord("Equity", false, false),
+        LexWord("Empathy", false, false), LexWord("Omen", false, false), LexWord("Irony", false, false),
+        LexWord("Urgency", false, false),
+        LexWord("Trust", false, false), LexWord("Justice", false, false), LexWord("Freedom", false, false),
+        LexWord("Logic", false, false), LexWord("Grief", false, false), LexWord("Mercy", false, false),
+        LexWord("Pride", false, false), LexWord("Courage", false, false), LexWord("Doubt", false, false),
+        LexWord("Virtue", false, false),
     )
+    private val wordBag = ArrayDeque<LexWord>()
     private val totalTrials = 24
     private var currentTrial = 0
     private var currentWord = bank.first()
     private var trialStartMs = 0L
+    private var pauseStartMs = 0L
+    private var pausedAccumMs = 0L
+    private var isPaused = false
+    private var finished = false
     private var lastRule: LexRule? = null
     private var trialsOnRule = 0
     private val trials = mutableListOf<TrialEvent>()
 
-    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier))
+    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier, currentSkillLevel = staircase.skillLevel))
     override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
 
     private val _summary = MutableStateFlow<GameSummary?>(null)
@@ -104,15 +128,44 @@ private class RapidLexiconController(
         currentTrial = 0
         lastRule = null
         trialsOnRule = 0
+        isPaused = false
+        finished = false
+        pauseStartMs = 0L
+        pausedAccumMs = 0L
+        wordBag.clear()
         trials.clear()
         nextTrial()
     }
 
-    override fun pause() {}
-    override fun resume() { trialStartMs = System.currentTimeMillis() }
-    override fun stop() { scope.cancel() }
+    override fun pause() {
+        if (isPaused || finished) return
+        isPaused = true
+        pauseStartMs = System.currentTimeMillis()
+    }
+
+    override fun resume() {
+        if (!isPaused || finished) return
+        isPaused = false
+        if (pauseStartMs > 0L) {
+            pausedAccumMs += (System.currentTimeMillis() - pauseStartMs).coerceAtLeast(0L)
+            pauseStartMs = 0L
+        }
+    }
+
+    override fun stop() {
+        finished = true
+        scope.cancel()
+    }
+
+    private fun drawWord(): LexWord {
+        if (wordBag.isEmpty()) {
+            bank.shuffled().forEach { wordBag.addLast(it) }
+        }
+        return wordBag.removeFirst()
+    }
 
     private fun nextTrial() {
+        if (finished) return
         if (currentTrial >= totalTrials) {
             finishSession()
             return
@@ -136,21 +189,30 @@ private class RapidLexiconController(
         lastRule = rule
         trialsOnRule++
         currentTrial++
-        currentWord = bank.random()
+        currentWord = drawWord()
+        pausedAccumMs = 0L
         trialStartMs = System.currentTimeMillis()
-        uiState.value = LexUiState(rule = rule, word = currentWord.text, isSwitchTrial = isSwitch)
+        uiState.value = LexUiState(
+            rule = rule,
+            word = currentWord.text,
+            isSwitchTrial = isSwitch,
+            lastCorrect = uiState.value.lastCorrect,
+        )
         _hudState.value = GameHudState(
             progressLabel = "Word $currentTrial / $totalTrials",
             progressFraction = (currentTrial - 1).coerceAtLeast(0).toFloat() / totalTrials.toFloat(),
             currentTier = staircase.currentTier,
-            accuracyPercent = (staircase.overallAccuracy * 100f).roundToInt(),
+            currentSkillLevel = staircase.skillLevel,
+            accuracyPercent = staircase.displayAccuracyPercent,
             statusHint = if (isSwitch) "RULE SHIFT → ${rule.label}" else rule.label,
         )
     }
 
     fun respond(answerLeft: Boolean) {
+        if (isPaused || finished) return
         val state = uiState.value
-        val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - trialStartMs, baselineLatencyMs)
+        val rawRt = (System.currentTimeMillis() - trialStartMs - pausedAccumMs).coerceAtLeast(80L)
+        val rt = sensory.calibrator.normalizeReactionTime(rawRt, baselineLatencyMs)
         val expectedLeft = when (state.rule) {
             LexRule.LIVING -> currentWord.isLiving
             LexRule.VOWEL -> currentWord.startsWithVowel
@@ -158,20 +220,24 @@ private class RapidLexiconController(
         }
         val correct = answerLeft == expectedLeft
         if (correct) sensory.onHit() else sensory.onError()
+        val preTier = staircase.currentTier
         val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 2100L, floorMs = 640L, halfLifeLevels = 5.5f)
         staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt)
-        trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, isSwitchTrial = state.isSwitchTrial, difficultyTier = staircase.currentTier))
+        trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, isSwitchTrial = state.isSwitchTrial, difficultyTier = preTier))
+        uiState.value = state.copy(lastCorrect = correct)
         nextTrial()
     }
 
     private fun finishSession() {
+        finished = true
         val cost = TelemetryCalculator.computeSwitchCostMs(trials)
         _summary.value = GameSummary(
             gameId = GameId.RAPID_LEXICON,
-            modeLabel = "Semantic Switching",
+            modeLabel = "Lexical Rule Switch",
             accuracy = staircase.overallAccuracy,
             medianRtMs = TelemetryCalculator.medianReactionTimeMs(trials),
             endTier = staircase.currentTier,
+            endSkillLevel = staircase.skillLevel,
             trials = trials.toList(),
             customMetricLabel = "Lexical Switch Cost",
             customMetricValue = cost?.let { "$it ms" } ?: "—",
@@ -185,18 +251,18 @@ class RapidLexiconPlugin @Inject constructor() : BrainGamePlugin {
     override val category = CognitiveCategory.FLEXIBILITY
     override val accentColor = MindyColors.FlexMagenta
     override val instructionSummary =
-        "Classify each word as the active rule shifts every 6 trials between Semantic (Living), Phonetic (Vowel start), and Abstractness (Concrete)."
+        "Classify each word as the active rule shifts adaptively between Semantic (Living), Phonetic (Vowel start), and Abstractness (Concrete)."
     override val modes = listOf(
         GameModeOption("switching", "Lexical Rule Switch", "Verbal fluency & semantic flexibility."),
     )
 
     override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
         val rules = if (skillLevel < 2.8f) 2 else 3
-        val switchPct = (DifficultyCurves.asymptoticApproach(skillLevel, 0.20f, 0.65f, 5.5f) * 100f).roundToInt()
+        val minStay = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(3.0f, 6.0f), intArrayOf(4, 2, 1))
         val pace = DifficultyCurves.asymptoticDecayMs(skillLevel, 2100L, 640L, 5.5f)
         return listOf(
             ParameterStat("Active rules", "$rules"),
-            ParameterStat("Switch rate", "$switchPct%"),
+            ParameterStat("Min rule hold", "$minStay trial${if (minStay == 1) "" else "s"}"),
             ParameterStat("Target pace", "$pace ms"),
         )
     }
@@ -240,7 +306,11 @@ class RapidLexiconPlugin @Inject constructor() : BrainGamePlugin {
                         .fillMaxWidth()
                         .height(210.dp),
                     cornerRadius = 24.dp,
-                    borderColor = MindyColors.FlexMagenta.copy(alpha = 0.55f),
+                    borderColor = when (state.lastCorrect) {
+                        true -> MindyColors.LogicEmerald.copy(alpha = 0.6f)
+                        false -> MindyColors.SignalCoral.copy(alpha = 0.72f)
+                        null -> MindyColors.FlexMagenta.copy(alpha = 0.55f)
+                    },
                 ) {
                     Box(
                         modifier = Modifier

@@ -65,21 +65,36 @@ private class SoundDetectiveController(
     private val baselineLatencyMs: Long,
 ) : GameController {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val palette = listOf(
+    private val basePalette = listOf(
         PitchContour(listOf(1, 4, 8), "Rising"),
         PitchContour(listOf(8, 4, 1), "Falling"),
         PitchContour(listOf(1, 8, 2), "Peak"),
         PitchContour(listOf(8, 1, 7), "Valley"),
         PitchContour(listOf(4, 4, 8), "Step Up"),
         PitchContour(listOf(5, 5, 1), "Step Down"),
+        PitchContour(listOf(2, 6, 6), "Plateau"),
+        PitchContour(listOf(7, 3, 3), "Drop Flat"),
+    )
+    private val extendedPalette = listOf(
+        PitchContour(listOf(1, 5, 2, 8), "Zig Up"),
+        PitchContour(listOf(8, 4, 7, 1), "Zig Down"),
+        PitchContour(listOf(2, 7, 7, 2), "Arch"),
+        PitchContour(listOf(7, 2, 2, 7), "Cradle"),
+        PitchContour(listOf(1, 3, 6, 9), "Climb"),
+        PitchContour(listOf(9, 6, 3, 1), "Cascade"),
     )
     private val totalTrials = 10
     private var currentTrial = 0
     private var startMs = 0L
+    private var startStampedForTrial = false
+    private var pauseStartMs = 0L
+    private var pausedAccumMs = 0L
+    private var isPaused = false
+    private var finished = false
     private var playJob: Job? = null
     private val trials = mutableListOf<TrialEvent>()
 
-    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier))
+    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier, currentSkillLevel = staircase.skillLevel))
     override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
 
     private val _summary = MutableStateFlow<GameSummary?>(null)
@@ -89,31 +104,60 @@ private class SoundDetectiveController(
 
     override fun start() {
         currentTrial = 0
+        isPaused = false
+        finished = false
+        pauseStartMs = 0L
+        pausedAccumMs = 0L
+        startStampedForTrial = false
         trials.clear()
         nextTrial()
     }
 
-    override fun pause() { playJob?.cancel() }
-    override fun resume() { startMs = System.currentTimeMillis() }
-    override fun stop() { playJob?.cancel(); scope.cancel() }
+    override fun pause() {
+        if (isPaused || finished) return
+        isPaused = true
+        pauseStartMs = System.currentTimeMillis()
+        playJob?.cancel()
+        uiState.value = uiState.value.copy(isPlaying = false)
+    }
+
+    override fun resume() {
+        if (!isPaused || finished) return
+        isPaused = false
+        if (pauseStartMs > 0L) {
+            pausedAccumMs += (System.currentTimeMillis() - pauseStartMs).coerceAtLeast(0L)
+            pauseStartMs = 0L
+        }
+    }
+
+    override fun stop() {
+        finished = true
+        playJob?.cancel()
+        scope.cancel()
+    }
 
     private fun nextTrial() {
+        if (isPaused || finished) return
         if (currentTrial >= totalTrials) {
             finishSession()
             return
         }
         currentTrial++
         val skill = staircase.effectiveSkillLevel
-        val optionCount = DifficultyCurves.bandedInt(skill, floatArrayOf(2.5f, 6.0f), intArrayOf(3, 4, 5)).coerceAtMost(palette.size)
-        val target = palette.random()
-        val opts = (listOf(target) + palette.filter { it != target }.shuffled().take(optionCount - 1)).shuffled()
-        startMs = System.currentTimeMillis()
-        uiState.value = uiState.value.copy(target = target, options = opts)
-        updateHud("Listen to the 3-note contour amid background ticks")
+        val pool = if (skill >= 5.0f) extendedPalette + basePalette.shuffled().take(4) else basePalette
+        val optionCount = DifficultyCurves.bandedInt(skill, floatArrayOf(2.5f, 6.0f), intArrayOf(3, 4, 5)).coerceAtMost(pool.size)
+        val target = pool.random()
+        val opts = (listOf(target) + pool.filter { it != target }.shuffled().take(optionCount - 1)).shuffled()
+        startMs = 0L
+        startStampedForTrial = false
+        pausedAccumMs = 0L
+        uiState.value = uiState.value.copy(target = target, options = opts, isPlaying = false)
+        updateHud("Listen to the ${target.notes.size}-note contour amid background ticks")
         replayAudio()
     }
 
     fun replayAudio() {
+        if (isPaused || finished) return
         val target = uiState.value.target
         val skill = staircase.effectiveSkillLevel
         val noteGapMs = DifficultyCurves.asymptoticDecayMs(skill, startMs = 260L, floorMs = 95L, halfLifeLevels = 5.5f)
@@ -122,27 +166,43 @@ private class SoundDetectiveController(
         playJob = scope.launch {
             uiState.value = uiState.value.copy(isPlaying = true)
             for (note in target.notes) {
+                if (isPaused || finished) break
                 sensory.audio.playTone(note)
                 delay(noteGapMs)
                 repeat(distractorHits) {
+                    if (isPaused || finished) return@repeat
                     sensory.audio.playHit()
                     delay((noteGapMs / (distractorHits + 1)).coerceAtLeast(45L))
                 }
                 delay(noteGapMs)
+            }
+            if (!startStampedForTrial && !finished) {
+                startMs = System.currentTimeMillis()
+                pausedAccumMs = 0L
+                startStampedForTrial = true
             }
             uiState.value = uiState.value.copy(isPlaying = false)
         }
     }
 
     fun choose(contour: PitchContour) {
+        if (isPaused || finished) return
         val state = uiState.value
-        val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - startMs, baselineLatencyMs)
+        val rawRt = if (startStampedForTrial && startMs > 0L) {
+            (System.currentTimeMillis() - startMs - pausedAccumMs).coerceAtLeast(100L)
+        } else {
+            100L
+        }
+        val rt = sensory.calibrator.normalizeReactionTime(rawRt, baselineLatencyMs)
         val correct = contour == state.target
         if (correct) sensory.onHit() else sensory.onError()
+        val preTier = staircase.currentTier
         val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 4200L, floorMs = 1600L, halfLifeLevels = 6.0f)
         staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt)
-        trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
+        trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, difficultyTier = preTier))
+        playJob?.cancel()
         uiState.value = state.copy(
+            isPlaying = false,
             lastCorrect = correct,
             lastFeedback = if (correct) "Matched ${state.target.label}!" else "That was ${state.target.label}",
         )
@@ -154,18 +214,22 @@ private class SoundDetectiveController(
             progressLabel = "Clip $currentTrial / $totalTrials",
             progressFraction = (currentTrial - 1).coerceAtLeast(0).toFloat() / totalTrials.toFloat(),
             currentTier = staircase.currentTier,
-            accuracyPercent = (staircase.overallAccuracy * 100f).roundToInt(),
+            currentSkillLevel = staircase.skillLevel,
+            accuracyPercent = staircase.displayAccuracyPercent,
             statusHint = hint,
         )
     }
 
     private fun finishSession() {
+        finished = true
+        playJob?.cancel()
         _summary.value = GameSummary(
             gameId = GameId.SOUND_DETECTIVE,
-            modeLabel = "Auditory Contour",
+            modeLabel = "Cocktail-Party Contour",
             accuracy = staircase.overallAccuracy,
             medianRtMs = TelemetryCalculator.medianReactionTimeMs(trials),
             endTier = staircase.currentTier,
+            endSkillLevel = staircase.skillLevel,
             trials = trials.toList(),
             customMetricLabel = "Acoustic Matches",
             customMetricValue = "${trials.count { it.isCorrect }} / $totalTrials",
@@ -188,7 +252,9 @@ class SoundDetectivePlugin @Inject constructor() : BrainGamePlugin {
         val gap = DifficultyCurves.asymptoticDecayMs(skillLevel, 260L, 95L, 5.5f)
         val noise = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(2.0f, 4.5f, 7.5f), intArrayOf(0, 1, 2, 3))
         val choices = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(2.5f, 6.0f), intArrayOf(3, 4, 5))
+        val notes = if (skillLevel >= 5.0f) "3–4 notes" else "3 notes"
         return listOf(
+            ParameterStat("Motif", notes),
             ParameterStat("Note pace", "$gap ms"),
             ParameterStat("Noise clicks", "$noise/note"),
             ParameterStat("Choices", "$choices"),
@@ -260,8 +326,9 @@ class SoundDetectivePlugin @Inject constructor() : BrainGamePlugin {
                                     verticalArrangement = Arrangement.SpaceBetween,
                                 ) {
                                     Canvas(modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                                        val stepX = if (contour.notes.size > 1) 0.76f / (contour.notes.size - 1) else 0f
                                         val pts = contour.notes.mapIndexed { i, note ->
-                                            Offset(size.width * (0.14f + i * 0.36f), size.height * (1f - (note / 9f)))
+                                            Offset(size.width * (0.12f + i * stepX), size.height * (1f - (note / 10f)))
                                         }
                                         for (i in 0 until pts.size - 1) {
                                             drawLine(MindyColors.FocusViolet, pts[i], pts[i + 1], 3.dp.toPx(), cap = StrokeCap.Round)

@@ -235,7 +235,7 @@ object DomainProfileCalculator {
         val calibratedDomains = domains.filter { it.isCalibrated }
         val strongest = calibratedDomains.maxByOrNull { it.score0To100 ?: 0 }
         val strongestSummary = when {
-            strongest != null -> "${strongest.category.displayName} (Tier ${strongest.currentTier} · Calibrated)"
+            strongest != null -> "${strongest.category.displayName} (${DifficultyCurves.formatTierLong(strongest.currentTier)} · Calibrated)"
             sortedDesc.isNotEmpty() -> {
                 val lead = domains.maxByOrNull { it.sessionsCount }!!
                 "Gathering baseline (${lead.sessionsCount}/$BASELINE_SESSIONS_REQUIRED in ${lead.category.displayName})"

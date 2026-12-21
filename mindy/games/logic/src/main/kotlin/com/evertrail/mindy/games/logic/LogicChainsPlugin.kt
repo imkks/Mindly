@@ -44,6 +44,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.Locale
 import javax.inject.Inject
 import kotlin.math.roundToInt
 import kotlin.random.Random
@@ -70,9 +71,13 @@ private class LogicChainsController(
     private val totalPuzzles = 10
     private var current = 0
     private var startMs = 0L
+    private var pauseStartMs = 0L
+    private var pausedAccumMs = 0L
+    private var isPaused = false
+    private var finished = false
     private val trials = mutableListOf<TrialEvent>()
 
-    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier))
+    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier, currentSkillLevel = staircase.skillLevel))
     override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
 
     private val _summary = MutableStateFlow<GameSummary?>(null)
@@ -82,19 +87,56 @@ private class LogicChainsController(
 
     override fun start() {
         current = 0
+        isPaused = false
+        finished = false
+        pauseStartMs = 0L
+        pausedAccumMs = 0L
         trials.clear()
         nextPuzzle()
     }
 
-    override fun pause() {}
-    override fun resume() { startMs = System.currentTimeMillis() }
-    override fun stop() { scope.cancel() }
+    override fun pause() {
+        if (isPaused || finished) return
+        isPaused = true
+        pauseStartMs = System.currentTimeMillis()
+    }
+
+    override fun resume() {
+        if (!isPaused || finished) return
+        isPaused = false
+        if (pauseStartMs > 0L) {
+            pausedAccumMs += (System.currentTimeMillis() - pauseStartMs).coerceAtLeast(0L)
+            pauseStartMs = 0L
+        }
+    }
+
+    override fun stop() {
+        finished = true
+        scope.cancel()
+    }
+
+    private fun pickFamily(skill: Float): Int {
+        val maxFamily = DifficultyCurves.bandedInt(skill, floatArrayOf(2.0f, 4.0f, 6.2f), intArrayOf(1, 2, 3, 4))
+        // Weight harder families higher as skill rises instead of uniformly sampling easy +step
+        val weights = (0 until maxFamily).map { fam ->
+            when {
+                skill < 4.0f -> 1f
+                fam == 0 -> 0.35f
+                fam == maxFamily - 1 -> 2.0f
+                else -> 1.2f
+            }
+        }
+        var roll = Random.nextFloat() * weights.sum()
+        for (i in weights.indices) {
+            roll -= weights[i]
+            if (roll <= 0f) return i
+        }
+        return maxFamily - 1
+    }
 
     private fun generatePuzzle(): ChainPuzzle {
         val skill = staircase.effectiveSkillLevel
-        // Gently ramp rule families: L1 simple arithmetic, L2+ growing delta, L4+ multiply-offset, L6+ dual-interleaved
-        val maxFamily = DifficultyCurves.bandedInt(skill, floatArrayOf(2.0f, 4.0f, 6.2f), intArrayOf(1, 2, 3, 4))
-        val kind = Random.nextInt(maxFamily)
+        val kind = pickFamily(skill)
         val terms: List<Int>
         val answer: Int
         val rule: String
@@ -123,10 +165,17 @@ private class LogicChainsController(
                 rule = "Difference increases by +$step each step"
             }
             2 -> {
-                // Multiplicative + offset (×2 + c or ×3 + c at high skill)
-                val start = Random.nextInt(2, 6)
+                // Multiplicative + offset (avoid constant fixed points like [2, 2, 2, 2]!)
                 val mult = if (skill >= 7.5f && Random.nextBoolean()) 3 else 2
-                val offset = Random.nextInt(-2, 5)
+                var start = Random.nextInt(2, 6)
+                var offset = Random.nextInt(-2, 5)
+                var tries = 0
+                while ((start * mult + offset <= start || start * mult + offset <= 0) && tries < 20) {
+                    tries++
+                    start = Random.nextInt(2, 7)
+                    offset = Random.nextInt(-2, 5)
+                }
+                if (start * mult + offset <= start) offset = 1
                 val list = mutableListOf(start)
                 repeat(4) { list.add(list.last() * mult + offset) }
                 terms = list.take(4)
@@ -134,11 +183,11 @@ private class LogicChainsController(
                 rule = if (offset >= 0) "×$mult + $offset" else "×$mult − ${-offset}"
             }
             else -> {
-                // Dual-interleaved series (even/odd slots follow separate arithmetic deltas)
+                // Dual-interleaved series with 6 shown terms so both alternating rules are unambiguous
                 val a0 = Random.nextInt(2, 9); val da = Random.nextInt(3, 8)
-                val b0 = Random.nextInt(10, 22); val db = Random.nextInt(-5, -1)
-                terms = listOf(a0, b0, a0 + da, b0 + db)
-                answer = a0 + 2 * da
+                val b0 = Random.nextInt(18, 30); val db = Random.nextInt(-5, -1)
+                terms = listOf(a0, b0, a0 + da, b0 + db, a0 + 2 * da, b0 + 2 * db)
+                answer = a0 + 3 * da
                 rule = "Alternating slots: +$da and $db"
             }
         }
@@ -152,30 +201,36 @@ private class LogicChainsController(
     }
 
     private fun nextPuzzle() {
+        if (finished) return
         if (current >= totalPuzzles) {
             finishSession()
             return
         }
         current++
+        pausedAccumMs = 0L
         startMs = System.currentTimeMillis()
         uiState.value = uiState.value.copy(puzzle = generatePuzzle())
         _hudState.value = GameHudState(
             progressLabel = "Chain $current / $totalPuzzles",
             progressFraction = (current - 1).coerceAtLeast(0).toFloat() / totalPuzzles.toFloat(),
             currentTier = staircase.currentTier,
-            accuracyPercent = (staircase.overallAccuracy * 100f).roundToInt(),
+            currentSkillLevel = staircase.skillLevel,
+            accuracyPercent = staircase.displayAccuracyPercent,
             statusHint = "Deduce the hidden rule for ?",
         )
     }
 
     fun choose(value: Int) {
+        if (isPaused || finished) return
         val state = uiState.value
-        val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - startMs, baselineLatencyMs)
+        val rawRt = (System.currentTimeMillis() - startMs - pausedAccumMs).coerceAtLeast(100L)
+        val rt = sensory.calibrator.normalizeReactionTime(rawRt, baselineLatencyMs)
         val correct = value == state.puzzle.answer
         if (correct) sensory.onHit() else sensory.onError()
+        val preTier = staircase.currentTier
         val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 8500L, floorMs = 2600L, halfLifeLevels = 5.5f)
         staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt)
-        trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
+        trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, difficultyTier = preTier))
         uiState.value = state.copy(
             lastCorrect = correct,
             lastFeedback = if (correct) "Exact! (${state.puzzle.ruleLabel})" else "Rule: ${state.puzzle.ruleLabel} → ${state.puzzle.answer}",
@@ -184,12 +239,14 @@ private class LogicChainsController(
     }
 
     private fun finishSession() {
+        finished = true
         _summary.value = GameSummary(
             gameId = GameId.LOGIC_CHAINS,
-            modeLabel = "Inductive Sequences",
+            modeLabel = "Series Induction",
             accuracy = staircase.overallAccuracy,
             medianRtMs = TelemetryCalculator.medianReactionTimeMs(trials),
             endTier = staircase.currentTier,
+            endSkillLevel = staircase.skillLevel,
             trials = trials.toList(),
             customMetricLabel = "Patterns Solved",
             customMetricValue = "${trials.count { it.isCorrect }} / $totalPuzzles",
@@ -213,7 +270,7 @@ class LogicChainsPlugin @Inject constructor() : BrainGamePlugin {
         val paceSec = DifficultyCurves.asymptoticDecayMs(skillLevel, 8500L, 2600L, 5.5f) / 1000f
         return listOf(
             ParameterStat("Rule families", "$families / 4"),
-            ParameterStat("Target pace", "${"%.1f".format(paceSec)}s"),
+            ParameterStat("Target pace", "${String.format(Locale.US, "%.1f", paceSec)}s"),
         )
     }
 
@@ -265,10 +322,11 @@ class LogicChainsPlugin @Inject constructor() : BrainGamePlugin {
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        val termSize = if (state.puzzle.terms.size >= 6) 22.sp else 28.sp
                         state.puzzle.terms.forEach { t ->
-                            Text("$t", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = MindyColors.TextPrimary)
+                            Text("$t", fontSize = termSize, maxLines = 1, softWrap = false, fontWeight = FontWeight.Bold, color = MindyColors.TextPrimary)
                         }
-                        Text("?", fontSize = 32.sp, fontWeight = FontWeight.ExtraBold, color = MindyColors.HyperGold)
+                        Text("?", fontSize = if (state.puzzle.terms.size >= 6) 26.sp else 32.sp, maxLines = 1, fontWeight = FontWeight.ExtraBold, color = MindyColors.HyperGold)
                     }
                 }
                 Spacer(Modifier.height(6.dp))

@@ -49,6 +49,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.util.Locale
 import javax.inject.Inject
 import kotlin.math.roundToInt
 
@@ -63,6 +64,7 @@ private data class PerceptionGapUiState(
     val currentProbe: DrmProbe = DrmProbe("", false, false),
     val lastFeedback: String = "",
     val lastCorrect: Boolean? = null,
+    val isLocked: Boolean = false,
 )
 
 private class PerceptionGapController(
@@ -71,32 +73,40 @@ private class PerceptionGapController(
     private val baselineLatencyMs: Long,
 ) : GameController {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val clusters = listOf(
-        DrmCluster(
-            words = listOf("Bed", "Rest", "Awake", "Tired", "Dream", "Blanket", "Pillow", "Snore"),
-            lures = listOf("Sleep", "Nap"),
-            foils = listOf("Hammer", "Quartz"),
-        ),
-        DrmCluster(
-            words = listOf("Nurse", "Sick", "Medicine", "Clinic", "Patient", "Ward", "Stethoscope", "Bandage"),
-            lures = listOf("Doctor", "Hospital"),
-            foils = listOf("Volcano", "Violin"),
-        ),
-        DrmCluster(
-            words = listOf("Note", "Sound", "Piano", "Sing", "Melody", "Concert", "Chorus", "Rhythm"),
-            lures = listOf("Music", "Song"),
-            foils = listOf("Kettle", "Compass"),
-        ),
+    private val clusterBank = listOf(
+        DrmCluster(listOf("Bed", "Rest", "Awake", "Tired", "Dream", "Blanket", "Pillow", "Snore"), listOf("Sleep", "Nap"), listOf("Hammer", "Quartz")),
+        DrmCluster(listOf("Nurse", "Sick", "Medicine", "Clinic", "Patient", "Ward", "Stethoscope", "Bandage"), listOf("Doctor", "Hospital"), listOf("Volcano", "Violin")),
+        DrmCluster(listOf("Note", "Sound", "Piano", "Sing", "Melody", "Concert", "Chorus", "Rhythm"), listOf("Music", "Song"), listOf("Kettle", "Compass")),
+        DrmCluster(listOf("Sugar", "Bitter", "Candy", "Honey", "Tart", "Chocolate", "Pie", "Taste"), listOf("Sweet", "Dessert"), listOf("Anchor", "Stapler")),
+        DrmCluster(listOf("Table", "Sit", "Legs", "Seat", "Couch", "Desk", "Wood", "Cushion"), listOf("Chair", "Stool"), listOf("Glacier", "Telescope")),
+        DrmCluster(listOf("Frost", "Chilly", "Ice", "Winter", "Snow", "Freeze", "Shiver", "Arctic"), listOf("Cold", "Glove"), listOf("Cactus", "Flute")),
+        DrmCluster(listOf("Sour", "Citrus", "Zest", "Juice", "Peel", "Tart", "Lime", "Yellow"), listOf("Lemon", "Orange"), listOf("Wrench", "Velvet")),
+        DrmCluster(listOf("Door", "Glass", "Pane", "Shade", "Ledge", "Sill", "Frame", "Curtain"), listOf("Window", "Blinds"), listOf("Trombone", "Marble")),
+        DrmCluster(listOf("Thread", "Pin", "Eye", "Sewing", "Sharp", "Point", "Thimble", "Cloth"), listOf("Needle", "Stitch"), listOf("Comet", "Paddle")),
+        DrmCluster(listOf("Hill", "Valley", "Climb", "Summit", "Peak", "Ridge", "Slope", "Alpine"), listOf("Mountain", "Cliff"), listOf("Toaster", "Ribbons")),
+        DrmCluster(listOf("Stream", "Brook", "Current", "Bridge", "Bank", "Flow", "Tide", "Kayak"), listOf("River", "Water"), listOf("Lantern", "Crayon")),
+        DrmCluster(listOf("Crust", "Slice", "Toast", "Flour", "Bake", "Loaf", "Butter", "Yeast"), listOf("Bread", "Oven"), listOf("Helmet", "Prism")),
+        DrmCluster(listOf("Trunk", "Branch", "Leaf", "Bark", "Root", "Acorn", "Forest", "Shade"), listOf("Tree", "Oak"), listOf("Zipper", "Magnet")),
+        DrmCluster(listOf("Engine", "Wheel", "Road", "Brake", "Tire", "Gear", "Sedan", "Highway"), listOf("Car", "Drive"), listOf("Orchid", "Feather")),
+        DrmCluster(listOf("Page", "Chapter", "Plot", "Author", "Library", "Novel", "Cover", "Shelf"), listOf("Book", "Read"), listOf("Pebble", "Whistle")),
+        DrmCluster(listOf("Bark", "Leash", "Paw", "Fetch", "Tail", "Puppy", "Kennel", "Collar"), listOf("Dog", "Hound"), listOf("Marble", "Sponge")),
+        DrmCluster(listOf("Cloud", "Thunder", "Storm", "Puddle", "Umbrella", "Drizzle", "Splash", "Fog"), listOf("Rain", "Wet"), listOf("Button", "Chalk")),
+        DrmCluster(listOf("Ticket", "Runway", "Wing", "Pilot", "Cabin", "Luggage", "Takeoff", "Jet"), listOf("Plane", "Airport"), listOf("Turnip", "Locket")),
     )
+    private var activeClusters = emptyList<DrmCluster>()
     private var clusterIdx = 0
     private var probeQueue = ArrayDeque<DrmProbe>()
     private var probeStartMs = 0L
+    private var pauseStartMs = 0L
+    private var pausedAccumMs = 0L
+    private var isPaused = false
+    private var finished = false
     private var lureHits = 0
     private var lureTotal = 0
     private var job: Job? = null
     private val trials = mutableListOf<TrialEvent>()
 
-    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier))
+    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier, currentSkillLevel = staircase.skillLevel))
     override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
 
     private val _summary = MutableStateFlow<GameSummary?>(null)
@@ -105,28 +115,53 @@ private class PerceptionGapController(
     val uiState = MutableStateFlow(PerceptionGapUiState())
 
     override fun start() {
+        activeClusters = clusterBank.shuffled().take(3)
         clusterIdx = 0
         lureHits = 0
         lureTotal = 0
+        isPaused = false
+        finished = false
+        pauseStartMs = 0L
+        pausedAccumMs = 0L
         trials.clear()
         startCluster()
     }
 
-    override fun pause() { job?.cancel() }
-    override fun resume() {
-        if (uiState.value.phase == GapPhase.STUDY) startCluster()
+    override fun pause() {
+        if (isPaused || finished) return
+        isPaused = true
+        pauseStartMs = System.currentTimeMillis()
+        job?.cancel()
     }
-    override fun stop() { job?.cancel(); scope.cancel() }
+
+    override fun resume() {
+        if (!isPaused || finished) return
+        isPaused = false
+        val delta = if (pauseStartMs > 0L) (System.currentTimeMillis() - pauseStartMs).coerceAtLeast(0L) else 0L
+        pauseStartMs = 0L
+        when {
+            uiState.value.phase == GapPhase.STUDY -> startCluster()
+            uiState.value.isLocked -> nextProbe()
+            else -> pausedAccumMs += delta
+        }
+    }
+
+    override fun stop() {
+        finished = true
+        job?.cancel()
+        scope.cancel()
+    }
 
     private fun startCluster() {
-        if (clusterIdx >= clusters.size) {
+        if (isPaused || finished) return
+        if (clusterIdx >= activeClusters.size) {
             finishSession()
             return
         }
         val skill = staircase.effectiveSkillLevel
         val wordCount = DifficultyCurves.bandedInt(skill, floatArrayOf(2.5f, 5.0f, 7.5f), intArrayOf(5, 6, 7, 8))
         val studyMs = DifficultyCurves.asymptoticDecayMs(skill, startMs = 5800L, floorMs = 2100L, halfLifeLevels = 5.5f)
-        val cluster = clusters[clusterIdx]
+        val cluster = activeClusters[clusterIdx]
         val activeWords = cluster.words.take(wordCount)
         val seenSamples = activeWords.shuffled().take(2).map { DrmProbe(it, actuallySeen = true, isLure = false) }
         val lureCount = if (skill < 2.2f) 1 else cluster.lures.size
@@ -136,32 +171,36 @@ private class PerceptionGapController(
         (seenSamples + lureSamples + foilSamples).shuffled().forEach { probeQueue.addLast(it) }
 
         uiState.value = PerceptionGapUiState(phase = GapPhase.STUDY, studyWords = activeWords)
-        updateHud("Study cluster ${clusterIdx + 1}/${clusters.size} carefully…")
+        updateHud("Study cluster ${clusterIdx + 1}/${activeClusters.size} carefully…")
 
         job?.cancel()
         job = scope.launch {
             delay(studyMs)
+            if (isPaused || finished) return@launch
             nextProbe()
         }
     }
 
     private fun nextProbe() {
+        if (isPaused || finished) return
         if (probeQueue.isEmpty()) {
             clusterIdx++
             startCluster()
             return
         }
         val probe = probeQueue.removeFirst()
+        pausedAccumMs = 0L
         probeStartMs = System.currentTimeMillis()
-        uiState.value = uiState.value.copy(phase = GapPhase.TEST, currentProbe = probe)
+        uiState.value = uiState.value.copy(phase = GapPhase.TEST, currentProbe = probe, isLocked = false, lastFeedback = "", lastCorrect = null)
         updateHud("Was this EXACT word in the list?")
     }
 
     fun respond(userSaysSeen: Boolean) {
         val state = uiState.value
-        if (state.phase != GapPhase.TEST) return
+        if (state.phase != GapPhase.TEST || state.isLocked || isPaused || finished) return
         val probe = state.currentProbe
-        val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - probeStartMs, baselineLatencyMs)
+        val rawRt = (System.currentTimeMillis() - probeStartMs - pausedAccumMs).coerceAtLeast(100L)
+        val rt = sensory.calibrator.normalizeReactionTime(rawRt, baselineLatencyMs)
         val correct = userSaysSeen == probe.actuallySeen
 
         if (probe.isLure) {
@@ -169,9 +208,10 @@ private class PerceptionGapController(
             if (correct) lureHits++
         }
         if (correct) sensory.onHit() else sensory.onError()
+        val preTier = staircase.currentTier
         val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 3600L, floorMs = 1100L, halfLifeLevels = 6.0f)
         staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt)
-        trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, isLureTrial = probe.isLure, difficultyTier = staircase.currentTier))
+        trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, isLureTrial = probe.isLure, difficultyTier = preTier))
 
         val msg = when {
             correct && probe.isLure -> "Caught mirage lure '${probe.word}'!"
@@ -179,28 +219,38 @@ private class PerceptionGapController(
             correct -> "Accurate source check"
             else -> "Recall mismatch"
         }
-        uiState.value = state.copy(lastFeedback = msg, lastCorrect = correct)
-        nextProbe()
+        uiState.value = state.copy(lastFeedback = msg, lastCorrect = correct, isLocked = true)
+        updateHud(msg)
+        job?.cancel()
+        job = scope.launch {
+            delay(450L)
+            if (isPaused || finished) return@launch
+            nextProbe()
+        }
     }
 
     private fun updateHud(hint: String) {
+        val total = activeClusters.size.coerceAtLeast(1)
         _hudState.value = GameHudState(
-            progressLabel = "Cluster ${(clusterIdx + 1).coerceAtMost(clusters.size)} / ${clusters.size}",
-            progressFraction = clusterIdx.toFloat() / clusters.size.toFloat(),
+            progressLabel = "Cluster ${(clusterIdx + 1).coerceAtMost(total)} / $total",
+            progressFraction = clusterIdx.toFloat() / total.toFloat(),
             currentTier = staircase.currentTier,
-            accuracyPercent = (staircase.overallAccuracy * 100f).roundToInt(),
+            currentSkillLevel = staircase.skillLevel,
+            accuracyPercent = staircase.displayAccuracyPercent,
             statusHint = hint,
         )
     }
 
     private fun finishSession() {
+        finished = true
         val lurePct = if (lureTotal == 0) 0 else ((lureHits.toFloat() / lureTotal) * 100f).roundToInt()
         _summary.value = GameSummary(
             gameId = GameId.PERCEPTION_GAP,
-            modeLabel = "DRM Reality Monitoring",
+            modeLabel = "DRM False-Memory Defense",
             accuracy = staircase.overallAccuracy,
             medianRtMs = TelemetryCalculator.medianReactionTimeMs(trials),
             endTier = staircase.currentTier,
+            endSkillLevel = staircase.skillLevel,
             trials = trials.toList(),
             customMetricLabel = "Lure Rejection Rate",
             customMetricValue = "$lurePct% ($lureHits/$lureTotal)",
@@ -224,7 +274,7 @@ class PerceptionGapPlugin @Inject constructor() : BrainGamePlugin {
         val studySec = DifficultyCurves.asymptoticDecayMs(skillLevel, 5800L, 2100L, 5.5f) / 1000f
         return listOf(
             ParameterStat("Word cluster", "$words words"),
-            ParameterStat("Study window", "${"%.1f".format(studySec)}s"),
+            ParameterStat("Study window", "${String.format(Locale.US, "%.1f", studySec)}s"),
         )
     }
 
@@ -341,6 +391,7 @@ class PerceptionGapPlugin @Inject constructor() : BrainGamePlugin {
                         onClick = { ctrl.respond(userSaysSeen = false) },
                         modifier = Modifier.weight(1f),
                         height = 72.dp,
+                        enabled = !state.isLocked,
                         cornerRadius = 20.dp,
                     ) {
                         Text("MIRAGE (ABSENT)", fontWeight = FontWeight.Bold, color = MindyColors.SignalCoral)
@@ -350,6 +401,7 @@ class PerceptionGapPlugin @Inject constructor() : BrainGamePlugin {
                         onClick = { ctrl.respond(userSaysSeen = true) },
                         modifier = Modifier.weight(1f),
                         height = 72.dp,
+                        enabled = !state.isLocked,
                         cornerRadius = 20.dp,
                     ) {
                         Text("ACTUALLY SEEN", fontWeight = FontWeight.Bold, color = MindyColors.HyperGold)

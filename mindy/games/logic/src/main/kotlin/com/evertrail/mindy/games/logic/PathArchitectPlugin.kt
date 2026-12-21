@@ -45,6 +45,7 @@ import com.evertrail.mindy.engine.gamehost.GameSummary
 import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -75,10 +76,15 @@ private class PathArchitectController(
     private val totalBoards = 6
     private var currentBoard = 0
     private var boardStartMs = 0L
+    private var pauseStartMs = 0L
+    private var pausedAccumMs = 0L
+    private var isPaused = false
+    private var finished = false
+    private var job: Job? = null
     private var locked = false
     private val trials = mutableListOf<TrialEvent>()
 
-    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier))
+    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier, currentSkillLevel = staircase.skillLevel))
     override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
 
     private val _summary = MutableStateFlow<GameSummary?>(null)
@@ -88,13 +94,38 @@ private class PathArchitectController(
 
     override fun start() {
         currentBoard = 0
+        isPaused = false
+        finished = false
+        pauseStartMs = 0L
+        pausedAccumMs = 0L
         trials.clear()
         nextBoard()
     }
 
-    override fun pause() {}
-    override fun resume() { boardStartMs = System.currentTimeMillis() }
-    override fun stop() { scope.cancel() }
+    override fun pause() {
+        if (isPaused || finished) return
+        isPaused = true
+        pauseStartMs = System.currentTimeMillis()
+        job?.cancel()
+    }
+
+    override fun resume() {
+        if (!isPaused || finished) return
+        isPaused = false
+        val delta = if (pauseStartMs > 0L) (System.currentTimeMillis() - pauseStartMs).coerceAtLeast(0L) else 0L
+        pauseStartMs = 0L
+        if (locked) {
+            nextBoard()
+        } else {
+            pausedAccumMs += delta
+        }
+    }
+
+    override fun stop() {
+        finished = true
+        job?.cancel()
+        scope.cancel()
+    }
 
     private fun shortestPathBfs(size: Int, start: Pair<Int, Int>, exit: Pair<Int, Int>, blocked: Set<Pair<Int, Int>>): Int? {
         val queue = ArrayDeque<Pair<Pair<Int, Int>, Int>>()
@@ -117,6 +148,7 @@ private class PathArchitectController(
     }
 
     private fun nextBoard() {
+        if (isPaused || finished) return
         if (currentBoard >= totalBoards) {
             finishSession()
             return
@@ -128,12 +160,16 @@ private class PathArchitectController(
         val start = 0 to 0
         val exit = (size - 1) to (size - 1)
         val targetObstacles = DifficultyCurves.lerpInt(skill, atL1 = 2, atL10 = 14).coerceIn(2, (size * size) / 3)
-        val moveSlack = DifficultyCurves.bandedInt(skill, floatArrayOf(2.5f, 5.5f), intArrayOf(2, 1, 0))
+        // Grid-graph paths preserve parity with optimalSteps, so slack steps must be even (4, 2, 0).
+        val moveSlack = DifficultyCurves.bandedInt(skill, floatArrayOf(3.0f, 6.5f), intArrayOf(4, 2, 0))
+        val minDetour = if (skill >= 4.0f) (size - 1) * 2 + 2 else (size - 1) * 2
 
         var blocked: Set<Pair<Int, Int>> = emptySet()
         var optimal: Int? = null
+        var fallbackBlocked: Set<Pair<Int, Int>>? = null
+        var fallbackOptimal: Int? = null
         var attempts = 0
-        while (optimal == null && attempts < 40) {
+        while (optimal == null && attempts < 80) {
             attempts++
             val candidate = buildList {
                 for (r in 0 until size) for (c in 0 until size) {
@@ -143,11 +179,22 @@ private class PathArchitectController(
             }.shuffled().take(targetObstacles).toSet()
             val dist = shortestPathBfs(size, start, exit, candidate)
             if (dist != null) {
-                blocked = candidate
-                optimal = dist
+                if (fallbackOptimal == null) {
+                    fallbackBlocked = candidate
+                    fallbackOptimal = dist
+                }
+                if (dist >= minDetour) {
+                    blocked = candidate
+                    optimal = dist
+                }
             }
         }
+        if (optimal == null && fallbackBlocked != null && fallbackOptimal != null) {
+            blocked = fallbackBlocked
+            optimal = fallbackOptimal
+        }
         val opt = optimal ?: (size - 1) * 2
+        pausedAccumMs = 0L
         boardStartMs = System.currentTimeMillis()
         uiState.value = PathUiState(
             gridSize = size,
@@ -164,7 +211,7 @@ private class PathArchitectController(
     }
 
     fun tapTile(col: Int, row: Int) {
-        if (locked) return
+        if (locked || isPaused || finished) return
         val state = uiState.value
         val tapped = col to row
         if (tapped in state.blocked) return
@@ -188,20 +235,24 @@ private class PathArchitectController(
         val steps = nextPath.size - 1
         if (tapped == state.exit) {
             locked = true
-            val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - boardStartMs, baselineLatencyMs)
+            val rawRt = (System.currentTimeMillis() - boardStartMs - pausedAccumMs).coerceAtLeast(150L)
+            val rt = sensory.calibrator.normalizeReactionTime(rawRt, baselineLatencyMs)
             val skill = staircase.effectiveSkillLevel
-            val moveSlack = DifficultyCurves.bandedInt(skill, floatArrayOf(2.5f, 5.5f), intArrayOf(2, 1, 0))
+            val preTier = staircase.currentTier
+            val moveSlack = DifficultyCurves.bandedInt(skill, floatArrayOf(3.0f, 6.5f), intArrayOf(4, 2, 0))
             val isOptimalOrNear = steps <= state.optimalSteps + moveSlack
             if (isOptimalOrNear) sensory.onHit() else sensory.onError()
             val targetRt = DifficultyCurves.asymptoticDecayMs(skill, startMs = 11000L, floorMs = 3800L, halfLifeLevels = 5.5f)
-            staircase.recordTrial(isOptimalOrNear, reactionTimeMs = rt, targetRtMs = targetRt, weight = 1.4f)
-            trials.add(TrialEvent(isCorrect = isOptimalOrNear, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
+            staircase.recordTrial(isOptimalOrNear, reactionTimeMs = rt, targetRtMs = targetRt, weight = 1.7f)
+            trials.add(TrialEvent(isCorrect = isOptimalOrNear, reactionTimeMs = rt, difficultyTier = preTier))
             uiState.value = uiState.value.copy(
                 feedbackNote = if (steps == state.optimalSteps) "Optimal path ($steps moves)!" else "Finished in $steps (optimal: ${state.optimalSteps})"
             )
             updateHud(uiState.value.feedbackNote)
-            scope.launch {
+            job?.cancel()
+            job = scope.launch {
                 delay(1000L)
+                if (isPaused || finished) return@launch
                 nextBoard()
             }
         } else {
@@ -210,7 +261,7 @@ private class PathArchitectController(
     }
 
     fun resetPath() {
-        if (locked) return
+        if (locked || isPaused || finished) return
         sensory.haptics.rhythmPulse()
         uiState.value = uiState.value.copy(path = listOf(uiState.value.start))
         updateHud("Path reset • optimal: ${uiState.value.optimalSteps}")
@@ -221,18 +272,21 @@ private class PathArchitectController(
             progressLabel = "Grid $currentBoard / $totalBoards",
             progressFraction = (currentBoard - 1).coerceAtLeast(0).toFloat() / totalBoards.toFloat(),
             currentTier = staircase.currentTier,
-            accuracyPercent = (staircase.overallAccuracy * 100f).roundToInt(),
+            currentSkillLevel = staircase.skillLevel,
+            accuracyPercent = staircase.displayAccuracyPercent,
             statusHint = hint,
         )
     }
 
     private fun finishSession() {
+        finished = true
         _summary.value = GameSummary(
             gameId = GameId.PATH_ARCHITECT,
-            modeLabel = "Look-Ahead Planning",
+            modeLabel = "Optimal Route",
             accuracy = staircase.overallAccuracy,
             medianRtMs = TelemetryCalculator.medianReactionTimeMs(trials),
             endTier = staircase.currentTier,
+            endSkillLevel = staircase.skillLevel,
             trials = trials.toList(),
             customMetricLabel = "Optimal Routes",
             customMetricValue = "${trials.count { it.isCorrect }} / $totalBoards",
@@ -251,10 +305,12 @@ class PathArchitectPlugin @Inject constructor() : BrainGamePlugin {
         GameModeOption("optimal", "Optimal Route", "Compare your path against the exact shortest move count."),
     )
 
+    override val defaultWarmupTrials: Int get() = 1
+
     override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
         val size = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(2.5f, 5.5f, 8.8f), intArrayOf(4, 5, 6, 7))
         val obstacles = DifficultyCurves.lerpInt(skillLevel, 2, 14).coerceIn(2, (size * size) / 3)
-        val slack = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(2.5f, 5.5f), intArrayOf(2, 1, 0))
+        val slack = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(3.0f, 6.5f), intArrayOf(4, 2, 0))
         return listOf(
             ParameterStat("Grid", "${size}×$size"),
             ParameterStat("Obstacles", "$obstacles"),

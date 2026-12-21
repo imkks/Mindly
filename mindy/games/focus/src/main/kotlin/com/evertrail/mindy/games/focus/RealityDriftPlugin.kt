@@ -41,6 +41,7 @@ import com.evertrail.mindy.engine.gamehost.GameSummary
 import com.evertrail.mindy.engine.gamehost.ParameterStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -48,6 +49,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.util.Locale
 import javax.inject.Inject
 import kotlin.math.PI
 import kotlin.math.abs
@@ -79,10 +81,16 @@ private class RealityDriftController(
     private val totalTrials = 8
     private var currentTrial = 0
     private var startMs = 0L
+    private var pauseStartMs = 0L
+    private var pausedAccumMs = 0L
+    private var isPaused = false
+    private var finished = false
+    private var job: Job? = null
+    private val illusionQueue = mutableListOf<IllusionType>()
     private val biasOffsets = mutableListOf<Float>()
     private val trials = mutableListOf<TrialEvent>()
 
-    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier))
+    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier, currentSkillLevel = staircase.skillLevel))
     override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
 
     private val _summary = MutableStateFlow<GameSummary?>(null)
@@ -92,52 +100,97 @@ private class RealityDriftController(
 
     override fun start() {
         currentTrial = 0
+        isPaused = false
+        finished = false
+        pauseStartMs = 0L
+        pausedAccumMs = 0L
+        illusionQueue.clear()
         biasOffsets.clear()
         trials.clear()
         nextTrial()
     }
 
-    override fun pause() {}
-    override fun resume() { startMs = System.currentTimeMillis() }
-    override fun stop() { scope.cancel() }
+    override fun pause() {
+        if (isPaused || finished) return
+        isPaused = true
+        pauseStartMs = System.currentTimeMillis()
+        job?.cancel()
+    }
+
+    override fun resume() {
+        if (!isPaused || finished) return
+        isPaused = false
+        val delta = if (pauseStartMs > 0L) (System.currentTimeMillis() - pauseStartMs).coerceAtLeast(0L) else 0L
+        pauseStartMs = 0L
+        if (uiState.value.strippedReveal) {
+            nextTrial()
+        } else {
+            pausedAccumMs += delta
+        }
+    }
+
+    override fun stop() {
+        finished = true
+        job?.cancel()
+        scope.cancel()
+    }
+
+    private fun nextIllusion(): IllusionType {
+        if (illusionQueue.isEmpty()) {
+            illusionQueue.addAll(IllusionType.entries.shuffled())
+        }
+        return illusionQueue.removeAt(0)
+    }
 
     private fun nextTrial() {
+        if (isPaused || finished) return
         if (currentTrial >= totalTrials) {
             finishSession()
             return
         }
-        val illusion = IllusionType.entries[currentTrial % IllusionType.entries.size]
+        val illusion = nextIllusion()
         currentTrial++
         val ref = 0.46f + Random.nextFloat() * 0.22f
         val startSlider = (0.30f + Random.nextFloat() * 0.48f).coerceIn(0.25f, 0.85f)
+        pausedAccumMs = 0L
         startMs = System.currentTimeMillis()
         uiState.value = RealityUiState(illusion = illusion, refValue = ref, sliderValue = startSlider)
         updateHud("Match the adjustable shape to the reference objectively!")
     }
 
     fun updateSlider(v: Float) {
-        if (uiState.value.strippedReveal) return
-        uiState.value = uiState.value.copy(sliderValue = v.coerceIn(0.2f, 0.9f))
+        if (uiState.value.strippedReveal || isPaused || finished) return
+        uiState.value = uiState.value.copy(sliderValue = v.coerceIn(0.25f, 0.85f))
     }
 
     fun lockEstimate() {
         val state = uiState.value
-        if (state.strippedReveal) return
-        val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - startMs, baselineLatencyMs)
-        val errPct = (abs(state.sliderValue - state.refValue) / state.refValue) * 100f
+        if (state.strippedReveal || isPaused || finished) return
+        val rawRt = (System.currentTimeMillis() - startMs - pausedAccumMs).coerceAtLeast(150L)
+        val rt = sensory.calibrator.normalizeReactionTime(rawRt, baselineLatencyMs)
+        val errPct = if (state.illusion == IllusionType.EBBINGHAUS) {
+            val refNorm = 0.5f + 0.5f * state.refValue
+            val usrNorm = 0.5f + 0.5f * state.sliderValue
+            (abs(usrNorm - refNorm) / refNorm) * 100f
+        } else {
+            (abs(state.sliderValue - state.refValue) / state.refValue) * 100f
+        }
         biasOffsets.add(errPct)
         val skill = staircase.effectiveSkillLevel
+        val preTier = staircase.currentTier
         val tolerancePct = DifficultyCurves.asymptoticApproach(skill, start = 16.0f, ceiling = 2.5f, halfLifeLevels = 5.0f)
         val accurate = errPct <= tolerancePct
         if (accurate) sensory.onHit() else sensory.onError()
         val targetRt = DifficultyCurves.asymptoticDecayMs(skill, startMs = 9000L, floorMs = 3200L, halfLifeLevels = 6.0f)
         staircase.recordTrial(accurate, reactionTimeMs = rt, targetRtMs = targetRt, weight = 1.25f)
-        trials.add(TrialEvent(isCorrect = accurate, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
+        trials.add(TrialEvent(isCorrect = accurate, reactionTimeMs = rt, difficultyTier = preTier))
         uiState.value = state.copy(strippedReveal = true, lastBiasPct = errPct.roundToInt())
         updateHud("Context stripped — bias offset: ${errPct.roundToInt()}%")
 
-        scope.launch {
+        job?.cancel()
+        job = scope.launch {
             delay(1300L)
+            if (isPaused || finished) return@launch
             nextTrial()
         }
     }
@@ -147,19 +200,22 @@ private class RealityDriftController(
             progressLabel = "Calibration $currentTrial / $totalTrials",
             progressFraction = (currentTrial - 1).coerceAtLeast(0).toFloat() / totalTrials.toFloat(),
             currentTier = staircase.currentTier,
-            accuracyPercent = (staircase.overallAccuracy * 100f).roundToInt(),
+            currentSkillLevel = staircase.skillLevel,
+            accuracyPercent = staircase.displayAccuracyPercent,
             statusHint = hint,
         )
     }
 
     private fun finishSession() {
+        finished = true
         val meanBias = if (biasOffsets.isEmpty()) 0 else biasOffsets.average().roundToInt()
         _summary.value = GameSummary(
             gameId = GameId.REALITY_DRIFT,
-            modeLabel = "Perceptual Bias Calibration",
+            modeLabel = "Metacognitive Calibration",
             accuracy = staircase.overallAccuracy,
             medianRtMs = TelemetryCalculator.medianReactionTimeMs(trials),
             endTier = staircase.currentTier,
+            endSkillLevel = staircase.skillLevel,
             trials = trials.toList(),
             customMetricLabel = "Mean Bias Offset",
             customMetricValue = "$meanBias%",
@@ -182,8 +238,8 @@ class RealityDriftPlugin @Inject constructor() : BrainGamePlugin {
         val tol = DifficultyCurves.asymptoticApproach(skillLevel, 16.0f, 2.5f, 5.0f)
         val pace = DifficultyCurves.asymptoticDecayMs(skillLevel, 9000L, 3200L, 6.0f) / 1000f
         return listOf(
-            ParameterStat("Tolerance", "±${"%.1f".format(tol)}%"),
-            ParameterStat("Target pace", "${"%.1f".format(pace)}s"),
+            ParameterStat("Tolerance", "±${String.format(Locale.US, "%.1f", tol)}%"),
+            ParameterStat("Target pace", "${String.format(Locale.US, "%.1f", pace)}s"),
         )
     }
 
@@ -269,19 +325,24 @@ class RealityDriftPlugin @Inject constructor() : BrainGamePlugin {
                         }
 
                         IllusionType.EBBINGHAUS -> {
-                            val cLeft = Offset(w * 0.28f, h * 0.5f)
-                            val cRight = Offset(w * 0.72f, h * 0.5f)
-                            val refR = 18.dp.toPx() + state.refValue * 18.dp.toPx()
-                            val usrR = 18.dp.toPx() + state.sliderValue * 18.dp.toPx()
+                            val cLeft = Offset(w * 0.26f, h * 0.5f)
+                            val cRight = Offset(w * 0.74f, h * 0.5f)
+                            val baseMaxR = w * 0.095f
+                            val refR = baseMaxR * (0.5f + 0.5f * state.refValue)
+                            val usrR = baseMaxR * (0.5f + 0.5f * state.sliderValue)
                             drawCircle(MindyColors.FocusViolet, refR, cLeft)
                             drawCircle(MindyColors.SpeedCyan, usrR, cRight)
                             if (showContext) {
+                                val bigRingR = w * 0.052f
+                                val smallRingR = w * 0.020f
+                                val bigOrbit = refR + bigRingR + w * 0.032f
+                                val smallOrbit = usrR + smallRingR + w * 0.028f
                                 for (i in 0 until 6) {
                                     val ang = (i * 60.0) * PI / 180.0
-                                    val lPos = Offset(cLeft.x + (refR + 30.dp.toPx()) * cos(ang).toFloat(), cLeft.y + (refR + 30.dp.toPx()) * sin(ang).toFloat())
-                                    val rPos = Offset(cRight.x + (usrR + 20.dp.toPx()) * cos(ang).toFloat(), cRight.y + (usrR + 20.dp.toPx()) * sin(ang).toFloat())
-                                    drawCircle(MindyColors.TextMuted.copy(alpha = 0.45f), 20.dp.toPx(), lPos, style = Stroke(2.dp.toPx()))
-                                    drawCircle(MindyColors.TextMuted.copy(alpha = 0.45f), 7.dp.toPx(), rPos, style = Stroke(2.dp.toPx()))
+                                    val lPos = Offset(cLeft.x + bigOrbit * cos(ang).toFloat(), cLeft.y + bigOrbit * sin(ang).toFloat())
+                                    val rPos = Offset(cRight.x + smallOrbit * cos(ang).toFloat(), cRight.y + smallOrbit * sin(ang).toFloat())
+                                    drawCircle(MindyColors.TextMuted.copy(alpha = 0.45f), bigRingR, lPos, style = Stroke(2.dp.toPx()))
+                                    drawCircle(MindyColors.TextMuted.copy(alpha = 0.45f), smallRingR, rPos, style = Stroke(2.dp.toPx()))
                                 }
                             }
                         }

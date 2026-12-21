@@ -1,7 +1,6 @@
 package com.evertrail.mindy.games.focus
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -41,6 +40,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.Locale
 import javax.inject.Inject
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -50,6 +50,7 @@ import kotlin.math.sin
 private data class PursuitUiState(
     val targetX: Float = 0.5f,
     val targetY: Float = 0.5f,
+    val radiusNorm: Float = 0.140f,
     val fingerX: Float? = null,
     val fingerY: Float? = null,
     val onTarget: Boolean = false,
@@ -65,16 +66,18 @@ private class TargetDriftController(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val durationSec = 22f
     private var elapsed = 0f
+    private var phase = 0f
     private var onTargetSec = 0f
+    private var windowElapsed = 0f
+    private var windowOnTargetSec = 0f
     private var isRunning = false
     private var isPaused = false
     private var wasOnTarget = false
     private var canvasW = 1f
     private var canvasH = 1f
     private val trials = mutableListOf<TrialEvent>()
-    private var lastSampleSec = 0f
 
-    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier))
+    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier, currentSkillLevel = staircase.skillLevel))
     override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
 
     private val _summary = MutableStateFlow<GameSummary?>(null)
@@ -84,8 +87,10 @@ private class TargetDriftController(
 
     override fun start() {
         elapsed = 0f
+        phase = 0f
         onTargetSec = 0f
-        lastSampleSec = 0f
+        windowElapsed = 0f
+        windowOnTargetSec = 0f
         trials.clear()
         isRunning = true
         isPaused = false
@@ -113,29 +118,44 @@ private class TargetDriftController(
         elapsed += dt
         val skill = staircase.effectiveSkillLevel
         val speed = DifficultyCurves.asymptoticApproach(skill, start = 0.40f, ceiling = 1.35f, halfLifeLevels = 5.5f)
-        val harmonic = if (skill >= 4.0f) 0.06f * sin(elapsed * speed * 3.1f) else 0f
-        val tx = (0.5f + 0.34f * sin(elapsed * speed * 1.3f) + harmonic).coerceIn(0.12f, 0.88f)
-        val ty = (0.5f + 0.30f * sin(elapsed * speed * 1.9f + 0.7f) - harmonic).coerceIn(0.12f, 0.88f)
+        // Integrate phase continuously & ramp harmonic smoothly so orb never teleports
+        phase += dt * speed
+        val harmonicAmp = ((skill - 3.5f) / 2.5f).coerceIn(0f, 1f) * 0.06f
+        val harmonic = harmonicAmp * sin(phase * 3.1f)
+        val tx = (0.5f + 0.34f * sin(phase * 1.3f) + harmonic).coerceIn(0.12f, 0.88f)
+        val ty = (0.5f + 0.30f * sin(phase * 1.9f + 0.7f) - harmonic).coerceIn(0.12f, 0.88f)
 
         val fx = uiState.value.fingerX
         val fy = uiState.value.fingerY
         val radiusNorm = DifficultyCurves.asymptoticApproach(skill, start = 0.140f, ceiling = 0.080f, halfLifeLevels = 6.0f)
-        val onTarget = fx != null && fy != null && hypot(fx - tx, fy - ty) <= radiusNorm
+        // Aspect-corrected pixel circle matching drawn capture ring
+        val minDim = minOf(canvasW, canvasH)
+        val targetRPx = minDim * radiusNorm
+        val onTarget = fx != null && fy != null &&
+            hypot((fx - tx) * canvasW, (fy - ty) * canvasH) <= targetRPx
 
-        if (onTarget) onTargetSec += dt
+        if (onTarget) {
+            onTargetSec += dt
+            windowOnTargetSec += dt
+        }
+        windowElapsed += dt
         if (wasOnTarget && !onTarget && elapsed > 1.0f) sensory.haptics.rhythmPulse()
         wasOnTarget = onTarget
 
-        if (elapsed - lastSampleSec >= 2.0f) {
-            lastSampleSec = elapsed
-            staircase.recordTrial(onTarget)
-            trials.add(TrialEvent(isCorrect = onTarget, reactionTimeMs = 1L, difficultyTier = staircase.currentTier))
+        if (windowElapsed >= 2.0f) {
+            val windowOk = (windowOnTargetSec / windowElapsed) >= 0.72f
+            val tierBefore = staircase.currentTier
+            staircase.recordTrial(windowOk)
+            trials.add(TrialEvent(isCorrect = windowOk, reactionTimeMs = 1L, difficultyTier = tierBefore))
+            windowElapsed = 0f
+            windowOnTargetSec = 0f
         }
 
         val pct = if (elapsed > 0.1f) ((onTargetSec / elapsed) * 100f).roundToInt().coerceIn(0, 100) else 100
         uiState.value = uiState.value.copy(
             targetX = tx,
             targetY = ty,
+            radiusNorm = radiusNorm,
             onTarget = onTarget,
             decoyAngle = elapsed * 1.2f,
             elapsedSec = elapsed,
@@ -145,6 +165,7 @@ private class TargetDriftController(
             progressLabel = "${(durationSec - elapsed).coerceAtLeast(0f).roundToInt()}s left  •  $pct%",
             progressFraction = (elapsed / durationSec).coerceIn(0f, 1f),
             currentTier = staircase.currentTier,
+            currentSkillLevel = staircase.skillLevel,
             accuracyPercent = pct,
             statusHint = "Hold finger inside the drifting violet orb",
         )
@@ -154,10 +175,11 @@ private class TargetDriftController(
             val finalAcc = (onTargetSec / durationSec).coerceIn(0f, 1f)
             _summary.value = GameSummary(
                 gameId = GameId.TARGET_DRIFT,
-                modeLabel = "Pursuit Rotor",
+                modeLabel = "Smooth Pursuit",
                 accuracy = finalAcc,
                 medianRtMs = 0L,
                 endTier = staircase.currentTier,
+                endSkillLevel = staircase.skillLevel,
                 trials = trials.toList(),
                 customMetricLabel = "Time On Target",
                 customMetricValue = "${(finalAcc * 100f).roundToInt()}%",
@@ -181,7 +203,7 @@ class TargetDriftPlugin @Inject constructor() : BrainGamePlugin {
         val speed = DifficultyCurves.asymptoticApproach(skillLevel, 0.40f, 1.35f, 5.5f)
         val zonePct = (DifficultyCurves.asymptoticApproach(skillLevel, 0.140f, 0.080f, 6.0f) * 100f).roundToInt()
         return listOf(
-            ParameterStat("Orb speed", "${"%.2f".format(speed)}×"),
+            ParameterStat("Orb speed", String.format(Locale.US, "%.2f×", speed)),
             ParameterStat("Capture ring", "$zonePct%"),
         )
     }
@@ -234,12 +256,13 @@ class TargetDriftPlugin @Inject constructor() : BrainGamePlugin {
                     modifier = Modifier
                         .fillMaxSize()
                         .pointerInput(ctrl) {
-                            detectDragGestures(
-                                onDragStart = { ctrl.updateFinger(it) },
-                                onDrag = { change, _ -> ctrl.updateFinger(change.position) },
-                                onDragEnd = { ctrl.updateFinger(null) },
-                                onDragCancel = { ctrl.updateFinger(null) },
-                            )
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val active = event.changes.firstOrNull { it.pressed }
+                                    ctrl.updateFinger(active?.position)
+                                }
+                            }
                         },
                 ) {
                     ctrl.updateSize(size.width, size.height)
@@ -252,7 +275,7 @@ class TargetDriftPlugin @Inject constructor() : BrainGamePlugin {
                     }
 
                     val tc = Offset(state.targetX * size.width, state.targetY * size.height)
-                    val targetR = size.minDimension * 0.115f
+                    val targetR = size.minDimension * state.radiusNorm
                     val color = if (state.onTarget) MindyColors.LogicEmerald else MindyColors.FocusViolet
                     drawCircle(color.copy(alpha = 0.22f), targetR * 1.2f, tc)
                     drawCircle(color, targetR, tc, style = Stroke(3.dp.toPx()))

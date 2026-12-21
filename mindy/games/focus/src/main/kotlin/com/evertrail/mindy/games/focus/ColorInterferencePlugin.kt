@@ -70,10 +70,15 @@ private class ColorInterferenceController(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val totalTrials = 24
     private var currentTrial = 0
+    private var congruentCount = 0
     private var trialStartMs = 0L
+    private var pauseStartMs = 0L
+    private var pausedAccumMs = 0L
+    private var isPaused = false
+    private var finished = false
     private val trials = mutableListOf<TrialEvent>()
 
-    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier))
+    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier, currentSkillLevel = staircase.skillLevel))
     override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
 
     private val _summary = MutableStateFlow<GameSummary?>(null)
@@ -83,44 +88,74 @@ private class ColorInterferenceController(
 
     override fun start() {
         currentTrial = 0
+        congruentCount = 0
+        isPaused = false
+        finished = false
+        pauseStartMs = 0L
+        pausedAccumMs = 0L
         trials.clear()
         nextTrial()
     }
 
-    override fun pause() {}
-    override fun resume() { trialStartMs = System.currentTimeMillis() }
-    override fun stop() { scope.cancel() }
+    override fun pause() {
+        if (isPaused || finished) return
+        isPaused = true
+        pauseStartMs = System.currentTimeMillis()
+    }
+
+    override fun resume() {
+        if (!isPaused || finished) return
+        isPaused = false
+        if (pauseStartMs > 0L) {
+            pausedAccumMs += (System.currentTimeMillis() - pauseStartMs).coerceAtLeast(0L)
+            pauseStartMs = 0L
+        }
+    }
+
+    override fun stop() {
+        finished = true
+        scope.cancel()
+    }
 
     private fun nextTrial() {
+        if (finished) return
         if (currentTrial >= totalTrials) {
             finishSession()
             return
         }
+        val remainingInclThis = totalTrials - currentTrial
         currentTrial++
         val ink = StroopHue.entries.random()
         val incongruentChance = DifficultyCurves.asymptoticApproach(staircase.effectiveSkillLevel, start = 0.40f, ceiling = 0.92f, halfLifeLevels = 5.0f)
-        val word = if (Random.nextFloat() < incongruentChance) {
+        val forceCongruent = congruentCount < 4 && remainingInclThis <= (4 - congruentCount)
+        val word = if (!forceCongruent && Random.nextFloat() < incongruentChance) {
             StroopHue.entries.filter { it != ink }.random()
         } else {
+            congruentCount++
             ink
         }
+        pausedAccumMs = 0L
         trialStartMs = System.currentTimeMillis()
         uiState.value = StroopUiState(wordHue = word, inkHue = ink, lastCorrect = uiState.value.lastCorrect)
         _hudState.value = GameHudState(
             progressLabel = "Trial $currentTrial / $totalTrials",
             progressFraction = (currentTrial - 1).coerceAtLeast(0).toFloat() / totalTrials.toFloat(),
             currentTier = staircase.currentTier,
-            accuracyPercent = (staircase.overallAccuracy * 100f).roundToInt(),
+            currentSkillLevel = staircase.skillLevel,
+            accuracyPercent = staircase.displayAccuracyPercent,
             statusHint = "Tap the INK COLOR — ignore the word",
         )
     }
 
     fun selectHue(chosen: StroopHue) {
+        if (isPaused || finished) return
         val state = uiState.value
-        val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - trialStartMs, baselineLatencyMs)
+        val rawRt = (System.currentTimeMillis() - trialStartMs - pausedAccumMs).coerceAtLeast(80L)
+        val rt = sensory.calibrator.normalizeReactionTime(rawRt, baselineLatencyMs)
         val isIncongruent = state.wordHue != state.inkHue
         val correct = chosen == state.inkHue
         if (correct) sensory.onHit() else sensory.onError()
+        val preTier = staircase.currentTier
         val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 1550L, floorMs = 520L, halfLifeLevels = 5.5f)
         staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt)
         trials.add(
@@ -128,7 +163,7 @@ private class ColorInterferenceController(
                 isCorrect = correct,
                 reactionTimeMs = rt,
                 isSwitchTrial = isIncongruent,
-                difficultyTier = staircase.currentTier,
+                difficultyTier = preTier,
             )
         )
         uiState.value = state.copy(lastCorrect = correct)
@@ -136,13 +171,15 @@ private class ColorInterferenceController(
     }
 
     private fun finishSession() {
+        finished = true
         val stroopCost = TelemetryCalculator.computeSwitchCostMs(trials)
         _summary.value = GameSummary(
             gameId = GameId.COLOR_INTERFERENCE,
-            modeLabel = "Stroop Conflict",
+            modeLabel = "Stroop Color-Word",
             accuracy = staircase.overallAccuracy,
             medianRtMs = TelemetryCalculator.medianReactionTimeMs(trials),
             endTier = staircase.currentTier,
+            endSkillLevel = staircase.skillLevel,
             trials = trials.toList(),
             customMetricLabel = "Stroop Interference Cost",
             customMetricValue = stroopCost?.let { "$it ms" } ?: "—",

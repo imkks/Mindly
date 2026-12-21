@@ -93,7 +93,7 @@ private data class SignalSweepState(
     val totalRounds: Int = 8,
     val elapsedMs: Long = 0L,
     val medianRtMs: Long = 0L,
-    val modeLabel: String = "Conjunction Mode",
+    val modeLabel: String = "Conjunction Sweep",
 )
 
 private class SignalSweepController(
@@ -108,6 +108,10 @@ private class SignalSweepController(
     private val trials = mutableListOf<TrialEvent>()
     private var paused = false
     private var finished = false
+    private var isTransitioning = false
+    private var pauseStartMs = 0L
+    private var roundPausedAccumMs = 0L
+    private var sessionPausedAccumMs = 0L
     private var roundStartMs = 0L
     private var lastTapMs = 0L
     private var sessionStartMs = 0L
@@ -117,12 +121,12 @@ private class SignalSweepController(
     private val _state = MutableStateFlow(
         SignalSweepState(
             totalRounds = totalRounds,
-            modeLabel = if (modeId == "popout") "Feature Pop-Out" else "Conjunction Mode",
+            modeLabel = if (modeId == "popout") "Feature Pop-Out" else "Conjunction Sweep",
         ),
     )
     val state: StateFlow<SignalSweepState> = _state.asStateFlow()
 
-    private val _hudState = MutableStateFlow(GameHudState(progressLabel = "Round 1/$totalRounds", currentTier = staircase.currentTier))
+    private val _hudState = MutableStateFlow(GameHudState(progressLabel = "Round 1/$totalRounds", currentTier = staircase.currentTier, currentSkillLevel = staircase.skillLevel))
     override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
 
     private val _summary = MutableStateFlow<GameSummary?>(null)
@@ -131,18 +135,29 @@ private class SignalSweepController(
     override fun start() {
         paused = false
         finished = false
+        isTransitioning = false
+        pauseStartMs = 0L
+        roundPausedAccumMs = 0L
+        sessionPausedAccumMs = 0L
+        trials.clear()
         sessionStartMs = System.currentTimeMillis()
         generateRound(1)
         startTimer()
     }
 
     override fun pause() {
+        if (paused || finished) return
         paused = true
+        pauseStartMs = System.currentTimeMillis()
     }
 
     override fun resume() {
-        if (finished) return
+        if (!paused || finished) return
         paused = false
+        val delta = if (pauseStartMs > 0L) (System.currentTimeMillis() - pauseStartMs).coerceAtLeast(0L) else 0L
+        pauseStartMs = 0L
+        roundPausedAccumMs += delta
+        sessionPausedAccumMs += delta
         lastTapMs = System.currentTimeMillis()
     }
 
@@ -158,7 +173,7 @@ private class SignalSweepController(
             while (!finished) {
                 delay(200L)
                 if (!paused) {
-                    val elapsed = (System.currentTimeMillis() - sessionStartMs).coerceAtLeast(0L)
+                    val elapsed = (System.currentTimeMillis() - sessionStartMs - sessionPausedAccumMs).coerceAtLeast(0L)
                     _state.value = _state.value.copy(elapsedMs = elapsed)
                 }
             }
@@ -172,12 +187,13 @@ private class SignalSweepController(
             floatArrayOf(2.5f, 5.0f, 7.5f, 10.0f),
             intArrayOf(2, 3, 4, 5, 6),
         )
-        val conjunction = if (modeId == "popout") skill >= 4.0f else skill >= 2.2f
-        val sameColorProb = if (conjunction) {
-            DifficultyCurves.asymptoticApproach(skill, start = 0.22f, ceiling = 0.88f, halfLifeLevels = 5.5f)
+        val sameColorProb = if (modeId == "popout") {
+            if (skill < 3.5f) 0f
+            else DifficultyCurves.asymptoticApproach(skill - 2.5f, start = 0.15f, ceiling = 0.55f, halfLifeLevels = 5.0f)
         } else {
-            0f
+            DifficultyCurves.asymptoticApproach(skill, start = 0.25f, ceiling = 0.88f, halfLifeLevels = 5.5f)
         }
+        val conjunction = sameColorProb > 0f
         val targetGlyph = SweepGlyph.CHEVRON_UP
         val targetIndices = (0 until gridSize).shuffled().take(targetCount).toSet()
         val distractorGlyphs = SweepGlyph.entries.filter { it != targetGlyph }
@@ -203,6 +219,8 @@ private class SignalSweepController(
         }
 
         roundErrors = 0
+        isTransitioning = false
+        roundPausedAccumMs = 0L
         roundStartMs = System.currentTimeMillis()
         lastTapMs = roundStartMs
         _state.value = _state.value.copy(
@@ -216,14 +234,15 @@ private class SignalSweepController(
     }
 
     fun onTileTap(tileId: Int) {
-        if (paused || finished) return
+        if (paused || finished || isTransitioning) return
         val cur = _state.value
         val tile = cur.tiles.getOrNull(tileId) ?: return
         if (tile.isSwept) return
 
         val now = System.currentTimeMillis()
-        val rt = (now - lastTapMs - baselineLatencyMs).coerceAtLeast(80L)
+        val rt = sensory.calibrator.normalizeReactionTime((now - lastTapMs).coerceAtLeast(80L), baselineLatencyMs)
         lastTapMs = now
+        val preTier = staircase.currentTier
 
         if (tile.isTarget) {
             sensory.onHit()
@@ -231,7 +250,7 @@ private class SignalSweepController(
                 TrialEvent(
                     isCorrect = true,
                     reactionTimeMs = rt,
-                    difficultyTier = staircase.currentTier,
+                    difficultyTier = preTier,
                     timestampMs = now,
                 ),
             )
@@ -241,10 +260,16 @@ private class SignalSweepController(
             _state.value = cur.copy(tiles = updated, targetFound = newFound, medianRtMs = median)
 
             if (newFound >= cur.targetTotal) {
-                val avgRtPerTarget = ((now - roundStartMs).coerceAtLeast(150L) / cur.targetTotal.coerceAtLeast(1))
+                isTransitioning = true
+                val roundElapsed = (now - roundStartMs - roundPausedAccumMs).coerceAtLeast(150L)
+                val avgRtPerTarget = sensory.calibrator.normalizeReactionTime(
+                    roundElapsed / cur.targetTotal.coerceAtLeast(1),
+                    0L,
+                )
                 val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 1200L, floorMs = 360L, halfLifeLevels = 5.5f)
+                val roundSuccess = if (cur.targetTotal >= 5) roundErrors <= 1 else roundErrors == 0
                 staircase.recordTrial(
-                    isCorrect = roundErrors == 0,
+                    isCorrect = roundSuccess,
                     reactionTimeMs = avgRtPerTarget,
                     targetRtMs = targetRt,
                     weight = 1.25f,
@@ -252,6 +277,8 @@ private class SignalSweepController(
                 pushHud(cur.round)
                 scope.launch {
                     delay(260L)
+                    if (finished) return@launch
+                    while (paused && !finished) delay(100L)
                     if (finished) return@launch
                     if (cur.round >= totalRounds) {
                         finishSession()
@@ -270,7 +297,7 @@ private class SignalSweepController(
                     isCorrect = false,
                     reactionTimeMs = rt,
                     isLureTrial = tile.isCyan,
-                    difficultyTier = staircase.currentTier,
+                    difficultyTier = preTier,
                     timestampMs = now,
                 ),
             )
@@ -279,6 +306,7 @@ private class SignalSweepController(
             pushHud(cur.round)
             scope.launch {
                 delay(240L)
+                if (finished) return@launch
                 _state.value = _state.value.copy(
                     tiles = _state.value.tiles.map { if (it.id == tileId) it.copy(isErrorFlash = false) else it },
                 )
@@ -316,6 +344,7 @@ private class SignalSweepController(
             accuracy = acc,
             medianRtMs = median,
             endTier = staircase.currentTier,
+            endSkillLevel = staircase.skillLevel,
             trials = trials.toList(),
             customMetricLabel = "MEDIAN SWEEP RT",
             customMetricValue = "${median} ms",
@@ -337,8 +366,12 @@ class SignalSweepPlugin @Inject constructor() : BrainGamePlugin {
 
     override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
         val targets = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(2.5f, 5.0f, 7.5f, 10.0f), intArrayOf(2, 3, 4, 5, 6))
-        val conj = if (modeId == "popout") skillLevel >= 4.0f else skillLevel >= 2.2f
-        val lurePct = if (conj) (DifficultyCurves.asymptoticApproach(skillLevel, 0.22f, 0.88f, 5.5f) * 100f).roundToInt() else 0
+        val lurePct = if (modeId == "popout") {
+            if (skillLevel < 3.5f) 0
+            else (DifficultyCurves.asymptoticApproach(skillLevel - 2.5f, 0.15f, 0.55f, 5.0f) * 100f).roundToInt()
+        } else {
+            (DifficultyCurves.asymptoticApproach(skillLevel, 0.25f, 0.88f, 5.5f) * 100f).roundToInt()
+        }
         val paceMs = DifficultyCurves.asymptoticDecayMs(skillLevel, 1200L, 360L, 5.5f)
         return listOf(
             ParameterStat("Targets", "$targets"),

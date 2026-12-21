@@ -1031,7 +1031,7 @@ fun SessionStaircaseTraceChart(
             val rawMin = trials.minOf { it.difficultyTier }
             val rawMax = trials.maxOf { it.difficultyTier }
             val minT = (rawMin - 1).coerceAtLeast(1)
-            val maxT = (rawMax + 1).coerceAtMost(10).coerceAtLeast(minT + 1)
+            val maxT = (rawMax + 1).coerceAtLeast(minT + 1)
             val spanT = (maxT - minT).coerceAtLeast(1)
 
             fun mapTierY(tier: Int): Float {

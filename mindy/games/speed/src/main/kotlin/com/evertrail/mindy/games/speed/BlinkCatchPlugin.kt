@@ -81,13 +81,16 @@ private class BlinkCatchController(
     private val totalTrials = 16
     private var currentTrial = 0
     private var isMatch = true
-    private var bestExposureMs = 360L
+    private var bestExposureMs: Long? = null
     private var answerStartMs = 0L
+    private var pauseStartMs = 0L
+    private var pausedAccumMs = 0L
     private var isPaused = false
+    private var finished = false
     private var job: Job? = null
     private val trials = mutableListOf<TrialEvent>()
 
-    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier))
+    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier, currentSkillLevel = staircase.skillLevel))
     override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
 
     private val _summary = MutableStateFlow<GameSummary?>(null)
@@ -97,18 +100,42 @@ private class BlinkCatchController(
 
     override fun start() {
         currentTrial = 0
+        isPaused = false
+        finished = false
+        pauseStartMs = 0L
+        pausedAccumMs = 0L
         trials.clear()
-        bestExposureMs = 360L
+        bestExposureMs = null
         nextTrial()
     }
 
-    override fun pause() { isPaused = true; job?.cancel() }
-    override fun resume() {
-        if (!isPaused) return
-        isPaused = false
-        if (uiState.value.phase != BlinkPhase.ANSWER) nextTrial()
+    override fun pause() {
+        if (isPaused || finished) return
+        isPaused = true
+        pauseStartMs = System.currentTimeMillis()
+        job?.cancel()
     }
-    override fun stop() { job?.cancel(); scope.cancel() }
+
+    override fun resume() {
+        if (!isPaused || finished) return
+        isPaused = false
+        val delta = if (pauseStartMs > 0L) (System.currentTimeMillis() - pauseStartMs).coerceAtLeast(0L) else 0L
+        pauseStartMs = 0L
+        when (uiState.value.phase) {
+            BlinkPhase.ANSWER -> pausedAccumMs += delta
+            BlinkPhase.FEEDBACK -> nextTrial()
+            BlinkPhase.FIXATE, BlinkPhase.FLASH, BlinkPhase.MASK -> launchTrialSequence(uiState.value.exposureMs, countForCurrentSkill())
+        }
+    }
+
+    override fun stop() {
+        finished = true
+        job?.cancel()
+        scope.cancel()
+    }
+
+    private fun countForCurrentSkill(): Int =
+        DifficultyCurves.bandedInt(staircase.effectiveSkillLevel, floatArrayOf(3.0f, 6.8f), intArrayOf(3, 4, 5))
 
     private fun rotate90(dots: Set<Int>): Set<Int> = dots.map { idx ->
         val r = idx / 3
@@ -118,16 +145,7 @@ private class BlinkCatchController(
         nr * 3 + nc
     }.toSet()
 
-    private fun nextTrial() {
-        if (isPaused) return
-        if (currentTrial >= totalTrials) {
-            finishSession()
-            return
-        }
-        currentTrial++
-        val skill = staircase.effectiveSkillLevel
-        val exposure = DifficultyCurves.asymptoticDecayMs(skill, startMs = 360L, floorMs = 40L, halfLifeLevels = 4.6f)
-        val count = DifficultyCurves.bandedInt(skill, floatArrayOf(2.8f, 6.0f, 9.5f), intArrayOf(3, 4, 5, 6))
+    private fun launchTrialSequence(exposure: Long, count: Int) {
         val left = (0 until 9).shuffled().take(count).toSet()
         isMatch = Random.nextBoolean()
         val expectedRight = if (isMirror) rotate90(left) else left
@@ -139,7 +157,7 @@ private class BlinkCatchController(
             (0 until 9).filter { it !in expectedRight }.randomOrNull()?.let { mutated.add(it) }
             mutated
         }
-
+        pausedAccumMs = 0L
         uiState.value = BlinkUiState(
             phase = BlinkPhase.FIXATE,
             leftDots = left,
@@ -152,36 +170,57 @@ private class BlinkCatchController(
         job?.cancel()
         job = scope.launch {
             delay(480L)
+            if (isPaused || finished) return@launch
             uiState.value = uiState.value.copy(phase = BlinkPhase.FLASH)
             sensory.haptics.rhythmPulse()
             delay(exposure)
+            if (isPaused || finished) return@launch
             uiState.value = uiState.value.copy(phase = BlinkPhase.MASK)
             delay(160L)
+            if (isPaused || finished) return@launch
             answerStartMs = System.currentTimeMillis()
+            pausedAccumMs = 0L
             uiState.value = uiState.value.copy(phase = BlinkPhase.ANSWER)
             updateHud("Captured at $exposure ms — Match or Different?")
         }
     }
 
+    private fun nextTrial() {
+        if (isPaused || finished) return
+        if (currentTrial >= totalTrials) {
+            finishSession()
+            return
+        }
+        currentTrial++
+        val skill = staircase.effectiveSkillLevel
+        val exposure = DifficultyCurves.asymptoticDecayMs(skill, startMs = 360L, floorMs = 40L, halfLifeLevels = 4.6f)
+        launchTrialSequence(exposure, countForCurrentSkill())
+    }
+
     fun respond(userSaysMatch: Boolean) {
         val state = uiState.value
-        if (state.phase != BlinkPhase.ANSWER || isPaused) return
-        val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - answerStartMs, baselineLatencyMs)
+        if (state.phase != BlinkPhase.ANSWER || isPaused || finished) return
+        val rawRt = (System.currentTimeMillis() - answerStartMs - pausedAccumMs).coerceAtLeast(80L)
+        val rt = sensory.calibrator.normalizeReactionTime(rawRt, baselineLatencyMs)
         val correct = userSaysMatch == isMatch
         if (correct) {
             sensory.onHit()
-            if (state.exposureMs < bestExposureMs) bestExposureMs = state.exposureMs
+            val prev = bestExposureMs
+            if (prev == null || state.exposureMs < prev) bestExposureMs = state.exposureMs
         } else {
             sensory.onError()
         }
-        val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 1800L, floorMs = 600L, halfLifeLevels = 6.0f)
+        val preTier = staircase.currentTier
+        val baseTargetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 1800L, floorMs = 600L, halfLifeLevels = 6.0f)
+        val targetRt = if (isMirror) baseTargetRt + 350L else baseTargetRt
         staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt)
-        trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
+        trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, difficultyTier = preTier))
         uiState.value = state.copy(phase = BlinkPhase.FEEDBACK, lastCorrect = correct)
         updateHud(if (correct) "Captured! (${state.exposureMs} ms)" else "Missed at ${state.exposureMs} ms")
         job?.cancel()
         job = scope.launch {
             delay(650L)
+            if (isPaused || finished) return@launch
             nextTrial()
         }
     }
@@ -191,21 +230,24 @@ private class BlinkCatchController(
             progressLabel = "Flash $currentTrial / $totalTrials",
             progressFraction = (currentTrial - 1).coerceAtLeast(0).toFloat() / totalTrials.toFloat(),
             currentTier = staircase.currentTier,
-            accuracyPercent = (staircase.overallAccuracy * 100f).roundToInt(),
+            currentSkillLevel = staircase.skillLevel,
+            accuracyPercent = staircase.displayAccuracyPercent,
             statusHint = hint,
         )
     }
 
     private fun finishSession() {
+        finished = true
         _summary.value = GameSummary(
             gameId = GameId.BLINK_CATCH,
             modeLabel = if (isMirror) "Mirror Axis (90°)" else "Tachistoscopic Match",
             accuracy = staircase.overallAccuracy,
             medianRtMs = TelemetryCalculator.medianReactionTimeMs(trials),
             endTier = staircase.currentTier,
+            endSkillLevel = staircase.skillLevel,
             trials = trials.toList(),
             customMetricLabel = "Best Exposure Captured",
-            customMetricValue = "$bestExposureMs ms",
+            customMetricValue = bestExposureMs?.let { "$it ms" } ?: "—",
         )
     }
 }
@@ -216,7 +258,7 @@ class BlinkCatchPlugin @Inject constructor() : BrainGamePlugin {
     override val category = CognitiveCategory.SPEED
     override val accentColor = MindyColors.SpeedCyan
     override val instructionSummary =
-        "Two 3×3 dot patterns flash for an instant (180 ms → 50 ms) then disappear behind a noise mask. Decide whether they matched — or in Mirror Axis mode, whether the right is a 90° rotation."
+        "Two 3×3 dot patterns flash for an instant (360 ms → 40 ms) then disappear behind a noise mask. Decide whether they matched — or in Mirror Axis mode, whether the right is a 90° rotation."
     override val modes = listOf(
         GameModeOption("direct", "Tachistoscopic Match", "Direct sub-100ms masked pattern recognition."),
         GameModeOption("mirror", "Mirror Axis (90°)", "Right pattern counts as MATCH if rotated 90° clockwise."),
@@ -224,8 +266,9 @@ class BlinkCatchPlugin @Inject constructor() : BrainGamePlugin {
 
     override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
         val exposure = DifficultyCurves.asymptoticDecayMs(skillLevel, 360L, 40L, 4.6f)
-        val dots = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(2.8f, 6.0f, 9.5f), intArrayOf(3, 4, 5, 6))
+        val dots = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(3.0f, 6.8f), intArrayOf(3, 4, 5))
         return listOf(
+            ParameterStat("Mode", if (modeId == "mirror") "Mirror 90°" else "Direct"),
             ParameterStat("Exposure", "$exposure ms"),
             ParameterStat("Pattern dots", "$dots"),
         )

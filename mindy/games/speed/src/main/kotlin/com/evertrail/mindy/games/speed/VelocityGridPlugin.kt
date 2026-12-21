@@ -88,7 +88,7 @@ private class VelocityGridController(
     private var canvasW = 1f
     private var canvasH = 1f
 
-    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier))
+    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier, currentSkillLevel = staircase.skillLevel))
     override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
 
     private val _summary = MutableStateFlow<GameSummary?>(null)
@@ -121,8 +121,8 @@ private class VelocityGridController(
     }
 
     private fun buildNodes() {
-        val skill = staircase.effectiveSkillLevel
-        val isPartB = modeId == "tmt_b" || (modeId == "adaptive" && skill >= 3.0f)
+        val skill = staircase.skillLevel
+        val isPartB = modeId == "tmt_b"
         val count = DifficultyCurves.bandedInt(
             skill,
             floatArrayOf(2.0f, 3.5f, 5.0f, 6.5f, 8.0f, 9.5f, 11.5f),
@@ -145,17 +145,24 @@ private class VelocityGridController(
         } else {
             DifficultyCurves.asymptoticApproach(skill, start = 0.008f, ceiling = 0.075f, halfLifeLevels = 5.5f)
         }
-        val positions = mutableListOf<Pair<Float, Float>>()
+        // Jittered stratified grid placement guarantees zero overlapping spawns even at 22 nodes
+        val cols = when {
+            count <= 9 -> 3
+            count <= 16 -> 4
+            else -> 5
+        }
+        val rows = ((count + cols - 1) / cols).coerceAtLeast(3)
+        val cellSlots = (0 until rows * cols).shuffled().take(count)
+        val cellW = 0.78f / cols.toFloat()
+        val cellH = 0.78f / rows.toFloat()
         val nodes = labels.mapIndexed { idx, lbl ->
-            var x: Float
-            var y: Float
-            var attempts = 0
-            do {
-                x = 0.14f + Random.nextFloat() * 0.72f
-                y = 0.14f + Random.nextFloat() * 0.72f
-                attempts++
-            } while (attempts < 30 && positions.any { hypot(it.first - x, it.second - y) < 0.17f })
-            positions.add(x to y)
+            val slot = cellSlots[idx]
+            val c = slot % cols
+            val r = slot / cols
+            val jx = (Random.nextFloat() - 0.5f) * cellW * 0.44f
+            val jy = (Random.nextFloat() - 0.5f) * cellH * 0.44f
+            val x = (0.11f + (c + 0.5f) * cellW + jx).coerceIn(0.10f, 0.90f)
+            val y = (0.11f + (r + 0.5f) * cellH + jy).coerceIn(0.10f, 0.90f)
             val angle = Random.nextDouble() * Math.PI * 2.0
             DriftNode(
                 id = idx,
@@ -189,6 +196,35 @@ private class VelocityGridController(
                 ny = ny.coerceIn(0.10f, 0.90f)
             }
             n.copy(x = nx, y = ny, vx = nvx, vy = nvy)
+        }.toMutableList()
+        // Mild elastic node-node repulsion prevents drifting labels from overlapping
+        val minSep = 0.14f
+        for (i in updated.indices) {
+            for (j in i + 1 until updated.size) {
+                val a = updated[i]
+                val b = updated[j]
+                if (a.isConnected && b.isConnected) continue
+                val dx = b.x - a.x
+                val dy = b.y - a.y
+                val dist = hypot(dx, dy).coerceAtLeast(0.001f)
+                if (dist < minSep) {
+                    val push = (minSep - dist) * 0.5f
+                    val nx = dx / dist
+                    val ny = dy / dist
+                    if (!a.isConnected) {
+                        updated[i] = a.copy(
+                            x = (a.x - nx * push).coerceIn(0.10f, 0.90f),
+                            y = (a.y - ny * push).coerceIn(0.10f, 0.90f),
+                        )
+                    }
+                    if (!b.isConnected) {
+                        updated[j] = b.copy(
+                            x = (b.x + nx * push).coerceIn(0.10f, 0.90f),
+                            y = (b.y + ny * push).coerceIn(0.10f, 0.90f),
+                        )
+                    }
+                }
+            }
         }
         uiState.value = current.copy(nodes = updated)
     }
@@ -197,9 +233,12 @@ private class VelocityGridController(
         if (!isRunning || isPaused) return
         val current = uiState.value
         val hitRadiusPx = canvasW.coerceAtMost(canvasH) * 0.085f
-        val tapped = current.nodes.firstOrNull { node ->
-            !node.isConnected && hypot(node.x * canvasW - offset.x, node.y * canvasH - offset.y) <= hitRadiusPx
-        } ?: return
+        val tapped = current.nodes
+            .filter { node ->
+                !node.isConnected && hypot(node.x * canvasW - offset.x, node.y * canvasH - offset.y) <= hitRadiusPx
+            }
+            .minByOrNull { node -> hypot(node.x * canvasW - offset.x, node.y * canvasH - offset.y) }
+            ?: return
 
         val now = System.currentTimeMillis()
         val rt = sensory.calibrator.normalizeReactionTime(now - lastTapMs, baselineLatencyMs)
@@ -267,23 +306,24 @@ private class VelocityGridController(
         val total = uiState.value.nodes.size
         val acc = (total.toFloat() / (total + errors).coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
         val medRt = TelemetryCalculator.medianReactionTimeMs(trials)
-        val targetNodeRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 1500L, floorMs = 450L, halfLifeLevels = 5.5f)
-        // Evaluate board completion once (rather than per tap) to prevent single-run tier inflation
-        val cleanRun = errors <= 1
-        repeat(if (cleanRun) 3 else 1) {
-            staircase.recordTrial(
-                isCorrect = cleanRun,
-                reactionTimeMs = medRt,
-                targetRtMs = targetNodeRt,
-                weight = if (cleanRun) 1.5f else 1.2f,
-            )
-        }
+        val targetBaseStart = if (uiState.value.isPartB) 1750L else 1350L
+        val targetBaseFloor = if (uiState.value.isPartB) 540L else 400L
+        val targetNodeRt = DifficultyCurves.asymptoticDecayMs(staircase.skillLevel, startMs = targetBaseStart, floorMs = targetBaseFloor, halfLifeLevels = 5.5f)
+        staircase.recordSessionResult(
+            scoreRatio = acc,
+            targetEquilibrium = 0.86f,
+            reactionTimeMs = medRt,
+            targetRtMs = targetNodeRt,
+            maxGain = 1.05f,
+            maxLoss = 0.65f,
+        )
         _summary.value = GameSummary(
             gameId = GameId.VELOCITY_GRID,
-            modeLabel = if (uiState.value.isPartB) "Dynamic TMT-B" else "TMT-A Search",
+            modeLabel = if (uiState.value.isPartB) "Dynamic TMT-B" else "Classic TMT-A",
             accuracy = acc,
             medianRtMs = medRt,
             endTier = staircase.currentTier,
+            endSkillLevel = staircase.skillLevel,
             trials = trials.toList(),
             customMetricLabel = "Mistakes",
             customMetricValue = "$errors",
@@ -296,6 +336,7 @@ class VelocityGridPlugin @Inject constructor() : BrainGamePlugin {
     override val title = "Velocity Grid"
     override val category = CognitiveCategory.SPEED
     override val accentColor = MindyColors.SpeedCyan
+    override val defaultWarmupTrials: Int = 0
     override val instructionSummary =
         "Connect floating nodes in exact sequence. Dynamic TMT-B alternates numbers and letters: 1 → A → 2 → B → 3 → C!"
     override val modes = listOf(
@@ -306,7 +347,8 @@ class VelocityGridPlugin @Inject constructor() : BrainGamePlugin {
     override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
         val count = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(2.0f, 3.5f, 5.0f, 6.5f, 8.0f, 9.5f, 11.5f), intArrayOf(8, 10, 12, 14, 16, 18, 20, 22))
         val drift = if (modeId == "static_a") "Static" else "${(DifficultyCurves.asymptoticApproach(skillLevel, 0.008f, 0.075f, 5.5f) * 1000f).roundToInt()} u/s"
-        val pace = DifficultyCurves.asymptoticDecayMs(skillLevel, 1500L, 450L, 5.5f)
+        val isPartB = modeId != "static_a"
+        val pace = DifficultyCurves.asymptoticDecayMs(skillLevel, if (isPartB) 1750L else 1350L, if (isPartB) 540L else 400L, 5.5f)
         return listOf(
             ParameterStat("Nodes", "$count"),
             ParameterStat("Drift", drift),

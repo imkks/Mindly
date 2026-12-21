@@ -61,6 +61,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.util.Locale
 import javax.inject.Inject
 import kotlin.math.roundToInt
 import kotlin.random.Random
@@ -99,13 +100,15 @@ private class EchoGridController(
     private var stepIdx = -1
     private var stepStartMs = 0L
     private var isPaused = false
+    private var finished = false
     private var job: Job? = null
     private var pressedPosThisStep = false
     private var pressedAudioThisStep = false
+    private var stepEvaluated = false
     private var posRt = 0L
     private var audioRt = 0L
 
-    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier))
+    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier, currentSkillLevel = staircase.skillLevel))
     override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
 
     private val _summary = MutableStateFlow<GameSummary?>(null)
@@ -124,6 +127,9 @@ private class EchoGridController(
         trials.clear()
         sequence.clear()
         stepIdx = -1
+        isPaused = false
+        finished = false
+        stepEvaluated = true
         generateSequence()
         runLoop()
     }
@@ -134,12 +140,15 @@ private class EchoGridController(
     }
 
     override fun resume() {
-        if (!isPaused) return
+        if (!isPaused || finished) return
         isPaused = false
+        // Replay interrupted step if it had not been evaluated yet
+        if (!stepEvaluated && stepIdx >= 0) stepIdx--
         runLoop()
     }
 
     override fun stop() {
+        finished = true
         job?.cancel()
         scope.cancel()
     }
@@ -147,16 +156,21 @@ private class EchoGridController(
     private fun generateSequence() {
         val lureChance = if (staircase.skillLevel < 3.5f) 0f else DifficultyCurves.asymptoticApproach(staircase.skillLevel - 2.5f, 0.08f, 0.28f, 5.0f)
         for (i in 0 until totalSteps) {
+            val avoidPos = if (i >= nLevel) sequence[i - nLevel].position else -1
             val pos = when {
-                i >= nLevel && Random.nextFloat() < 0.34f -> sequence[i - nLevel].position
+                i >= nLevel && Random.nextFloat() < 0.34f -> avoidPos
                 nLevel >= 2 && i >= nLevel + 1 && Random.nextFloat() < lureChance -> {
                     val lurePos = sequence[i - nLevel + 1].position
-                    if (lurePos != sequence[i - nLevel].position) lurePos else Random.nextInt(9)
+                    if (lurePos != avoidPos) lurePos else (0 until 9).filter { it != avoidPos }.random()
                 }
+                avoidPos >= 0 -> (0 until 9).filter { it != avoidPos }.random()
                 else -> Random.nextInt(9)
             }
+            val avoidSym = if (i >= nLevel) sequence[i - nLevel].symbolIndex else -1
             val sym = if (i >= nLevel && Random.nextFloat() < 0.34f) {
-                sequence[i - nLevel].symbolIndex
+                avoidSym
+            } else if (avoidSym >= 0) {
+                symbols.indices.filter { it != avoidSym }.random()
             } else {
                 Random.nextInt(symbols.size)
             }
@@ -167,8 +181,9 @@ private class EchoGridController(
     private fun runLoop() {
         job?.cancel()
         job = scope.launch {
-            while (stepIdx + 1 < totalSteps && !isPaused) {
+            while (stepIdx + 1 < totalSteps && !isPaused && !finished) {
                 stepIdx++
+                stepEvaluated = false
                 pressedPosThisStep = false
                 pressedAudioThisStep = false
                 posRt = 0L
@@ -193,21 +208,28 @@ private class EchoGridController(
                 )
 
                 delay(stepVisibleMs)
+                if (isPaused || finished) return@launch
                 uiState.value = uiState.value.copy(isStimulusVisible = false, activePosition = null)
                 delay(stepInterMs)
+                if (isPaused || finished) return@launch
 
                 if (stepIdx >= nLevel) {
                     evaluateStep(stepIdx)
                 }
+                stepEvaluated = true
+                updateHud(
+                    if (stepIdx + 1 < nLevel) "Remember step ${stepIdx + 2} (warming up…)"
+                    else "Match $nLevel steps back!"
+                )
             }
-            if (!isPaused && stepIdx + 1 >= totalSteps) {
+            if (!isPaused && !finished && stepIdx + 1 >= totalSteps) {
                 finishSession()
             }
         }
     }
 
     fun pressPositionMatch() {
-        if (stepIdx < nLevel || pressedPosThisStep || isPaused) return
+        if (stepIdx < nLevel || pressedPosThisStep || isPaused || finished) return
         pressedPosThisStep = true
         posRt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - stepStartMs, baselineLatencyMs)
         sensory.haptics.hit()
@@ -215,7 +237,7 @@ private class EchoGridController(
     }
 
     fun pressAudioMatch() {
-        if (!isDual || stepIdx < nLevel || pressedAudioThisStep || isPaused) return
+        if (!isDual || stepIdx < nLevel || pressedAudioThisStep || isPaused || finished) return
         pressedAudioThisStep = true
         audioRt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - stepStartMs, baselineLatencyMs)
         sensory.haptics.hit()
@@ -232,18 +254,26 @@ private class EchoGridController(
         val audioOk = if (isDual) pressedAudioThisStep == audioMatch else true
 
         val overall = posOk && audioOk
-        val isLure = idx >= nLevel + 1 && (current.position == sequence[idx - nLevel - 1].position || current.position == sequence[idx - nLevel + 1].position)
+        val isLure = if (nLevel >= 2 && idx >= nLevel + 1) {
+            current.position == sequence[idx - nLevel - 1].position ||
+                current.position == sequence[idx - nLevel + 1].position
+        } else if (nLevel == 1 && idx >= 2) {
+            current.position == sequence[idx - 2].position
+        } else {
+            false
+        }
         val rt = if (posRt > 0L) posRt else audioRt
 
         if (overall) sensory.onHit() else if (pressedPosThisStep || pressedAudioThisStep || posMatch || (isDual && audioMatch)) sensory.onError()
 
+        val tierBefore = staircase.currentTier
         staircase.recordTrial(overall)
         trials.add(
             TrialEvent(
                 isCorrect = overall,
                 reactionTimeMs = rt,
                 isLureTrial = isLure,
-                difficultyTier = staircase.currentTier,
+                difficultyTier = tierBefore,
             )
         )
         uiState.value = uiState.value.copy(
@@ -257,18 +287,21 @@ private class EchoGridController(
             progressLabel = "${nLevel}-Back  •  ${stepIdx + 1} / $totalSteps",
             progressFraction = (stepIdx + 1).toFloat() / totalSteps.toFloat(),
             currentTier = staircase.currentTier,
-            accuracyPercent = (staircase.overallAccuracy * 100f).roundToInt(),
+            currentSkillLevel = staircase.skillLevel,
+            accuracyPercent = staircase.displayAccuracyPercent,
             statusHint = hint,
         )
     }
 
     private fun finishSession() {
+        finished = true
         _summary.value = GameSummary(
             gameId = GameId.ECHO_GRID,
             modeLabel = if (isDual) "Dual $nLevel-Back" else "Spatial $nLevel-Back",
             accuracy = staircase.overallAccuracy,
             medianRtMs = TelemetryCalculator.medianReactionTimeMs(trials),
             endTier = staircase.currentTier,
+            endSkillLevel = staircase.skillLevel,
             trials = trials.toList(),
             customMetricLabel = "Active N-Back Span",
             customMetricValue = "$nLevel-Back",
@@ -281,6 +314,7 @@ class EchoGridPlugin @Inject constructor() : BrainGamePlugin {
     override val title = "Echo Grid"
     override val category = CognitiveCategory.MEMORY
     override val accentColor = MindyColors.MemoryAmber
+    override val defaultWarmupTrials: Int = 0
     override val instructionSummary =
         "Watch glowing tiles on the 3×3 grid and listen to each chime. Tap POSITION if the tile matches N steps ago, and SOUND if the chime/letter matches N steps ago."
     override val modes = listOf(
@@ -296,7 +330,7 @@ class EchoGridPlugin @Inject constructor() : BrainGamePlugin {
         return listOf(
             ParameterStat("Span", "$n-Back"),
             ParameterStat("Channels", if (dual) "Dual" else "Spatial"),
-            ParameterStat("Step pace", "${"%.1f".format(cycleMs / 1000f)}s"),
+            ParameterStat("Step pace", String.format(Locale.US, "%.1fs", cycleMs / 1000f)),
         )
     }
 
@@ -436,6 +470,7 @@ class EchoGridPlugin @Inject constructor() : BrainGamePlugin {
                 NBackTriggerButton(
                     label = "POSITION",
                     active = state.pressedPos,
+                    feedbackOk = if (!state.pressedPos) state.lastPosCorrect else null,
                     accentColor = MindyColors.MemoryAmber,
                     modifier = Modifier.weight(1f),
                     onClick = { ctrl.pressPositionMatch() },
@@ -444,6 +479,7 @@ class EchoGridPlugin @Inject constructor() : BrainGamePlugin {
                     NBackTriggerButton(
                         label = "SOUND",
                         active = state.pressedAudio,
+                        feedbackOk = if (!state.pressedAudio) state.lastAudioCorrect else null,
                         accentColor = MindyColors.SpeedCyan,
                         modifier = Modifier.weight(1f),
                         onClick = { ctrl.pressAudioMatch() },
@@ -458,22 +494,29 @@ class EchoGridPlugin @Inject constructor() : BrainGamePlugin {
 private fun NBackTriggerButton(
     label: String,
     active: Boolean,
+    feedbackOk: Boolean?,
     accentColor: androidx.compose.ui.graphics.Color,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    val effectiveAccent = when {
+        active -> accentColor
+        feedbackOk == true -> MindyColors.LogicEmerald
+        feedbackOk == false -> MindyColors.SignalCoral
+        else -> accentColor
+    }
     MachinedTouchPad(
-        accentColor = accentColor,
+        accentColor = effectiveAccent,
         onClick = onClick,
         modifier = modifier,
         height = 76.dp,
-        active = active,
+        active = active || feedbackOk != null,
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
-            color = if (active) accentColor else MindyColors.TextPrimary,
+            color = if (active || feedbackOk != null) effectiveAccent else MindyColors.TextPrimary,
         )
     }
 }

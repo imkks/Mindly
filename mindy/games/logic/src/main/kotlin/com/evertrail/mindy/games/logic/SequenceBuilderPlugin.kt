@@ -58,6 +58,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.util.Locale
 import javax.inject.Inject
 import kotlin.math.PI
 import kotlin.math.cos
@@ -102,7 +103,7 @@ private class SequenceBuilderController(
     private val _state = MutableStateFlow(SequenceBuilderState(totalPuzzles = totalPuzzles))
     val state: StateFlow<SequenceBuilderState> = _state.asStateFlow()
 
-    private val _hudState = MutableStateFlow(GameHudState(progressLabel = "Puzzle 1 / $totalPuzzles", currentTier = staircase.currentTier))
+    private val _hudState = MutableStateFlow(GameHudState(progressLabel = "Puzzle 1 / $totalPuzzles", currentTier = staircase.currentTier, currentSkillLevel = staircase.skillLevel))
     override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
 
     private val _summary = MutableStateFlow<GameSummary?>(null)
@@ -131,14 +132,12 @@ private class SequenceBuilderController(
 
     private fun nextPuzzle(idx: Int) {
         val skill = staircase.effectiveSkillLevel
-        val tier = staircase.currentTier
         val allowDual = modeId != "numeric"
         val family = when {
-            !allowDual -> if (skill >= 3.2f && Random.nextBoolean()) 1 else 0
             skill < 2.2f -> 0
             skill < 4.5f -> Random.nextInt(2)
-            skill < 7.0f -> Random.nextInt(3)
-            else -> Random.nextInt(4)
+            skill < 7.0f -> listOf(0, 1, 2, 1, 2).random()
+            else -> listOf(1, 2, 3, 2, 3, 0).random()
         }
 
         val items = mutableListOf<SequenceItem>()
@@ -149,18 +148,18 @@ private class SequenceBuilderController(
             0 -> {
                 // Arithmetic + optional steady rotation
                 val start = Random.nextInt(2, 14)
-                val step = Random.nextInt(3, 8 + tier)
-                val rotStep = if (showNeedle) 45f else 0f
+                val step = Random.nextInt(3, 8 + skill.roundToInt())
+                val rotStep = if (showNeedle) listOf(45f, 90f).random() else 0f
                 val baseAngle = if (showNeedle) listOf(0f, 45f, 90f).random() else 0f
                 for (i in 0 until 5) {
                     items.add(SequenceItem(start + step * i, (baseAngle + rotStep * i) % 360f))
                 }
-                ruleLabel = if (showNeedle) "Arithmetic + Rotation" else "Arithmetic Progression"
+                ruleLabel = if (showNeedle) "Arithmetic + ${rotStep.roundToInt()}° Turn" else "Arithmetic Progression"
             }
             1 -> {
                 // Geometric doubling / growth
                 val start = Random.nextInt(2, 6)
-                val ratio = if (tier >= 5 && Random.nextBoolean()) 3 else 2
+                val ratio = if (skill >= 5.0f && Random.nextBoolean()) 3 else 2
                 val rotStep = if (showNeedle) 45f else 0f
                 for (i in 0 until 5) {
                     val v = (0 until i).fold(start) { acc, _ -> acc * ratio }
@@ -178,7 +177,7 @@ private class SequenceBuilderController(
                     items.add(SequenceItem(cur, (i * 90f) % 360f))
                     cur += d0 + i * dd
                 }
-                ruleLabel = "Accelerating Step + 90° Turn"
+                ruleLabel = if (showNeedle) "Accelerating Step + 90° Turn" else "Accelerating Step"
             }
             else -> {
                 // Fibonacci-like running sum
@@ -194,7 +193,7 @@ private class SequenceBuilderController(
                 seq.forEachIndexed { i, v ->
                     items.add(SequenceItem(v, (i * 45f) % 360f))
                 }
-                ruleLabel = "Recursive Sum + Rotation"
+                ruleLabel = if (showNeedle) "Recursive Sum + Rotation" else "Recursive Sum"
             }
         }
 
@@ -213,7 +212,18 @@ private class SequenceBuilderController(
         while (distractorValues.size < 3) {
             distractorValues.add(answer.value + distractorValues.size + 4)
         }
-        val choices = (listOf(answer) + distractorValues.map { SequenceItem(it, answer.angleDeg) }).shuffled()
+        val dList = distractorValues.toList()
+        val choices = if (showNeedle) {
+            listOf(
+                answer,
+                // Correct number with wrong angle catches players who ignore the needle rule!
+                SequenceItem(answer.value, (answer.angleDeg + 90f) % 360f),
+                SequenceItem(dList[0], answer.angleDeg),
+                SequenceItem(dList[1], (answer.angleDeg + 180f) % 360f),
+            ).shuffled()
+        } else {
+            (listOf(answer) + dList.map { SequenceItem(it, answer.angleDeg) }).shuffled()
+        }
 
         puzzleStartMs = System.currentTimeMillis()
         _state.value = SequenceBuilderState(
@@ -230,18 +240,20 @@ private class SequenceBuilderController(
         val puzzle = cur.puzzle ?: return
         if (cur.selectedChoiceIdx != null) return
         val picked = puzzle.choices.getOrNull(choiceIdx) ?: return
-        val correct = picked.value == puzzle.answer.value
+        val correct = picked.value == puzzle.answer.value &&
+            (!puzzle.showNeedle || picked.angleDeg == puzzle.answer.angleDeg)
         val now = System.currentTimeMillis()
-        val rt = (now - puzzleStartMs - baselineLatencyMs).coerceAtLeast(150L)
+        val rt = sensory.calibrator.normalizeReactionTime(now - puzzleStartMs, baselineLatencyMs)
 
         if (correct) sensory.onHit() else sensory.onError()
+        val tierBefore = staircase.currentTier
         val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 7800L, floorMs = 2300L, halfLifeLevels = 5.5f)
         staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt)
         trials.add(
             TrialEvent(
                 isCorrect = correct,
                 reactionTimeMs = rt,
-                difficultyTier = staircase.currentTier,
+                difficultyTier = tierBefore,
                 timestampMs = now,
             ),
         )
@@ -249,7 +261,7 @@ private class SequenceBuilderController(
         pushHud(cur.puzzleIndex)
 
         scope.launch {
-            delay(560L)
+            delay(760L)
             if (finished) return@launch
             if (cur.puzzleIndex >= totalPuzzles) {
                 finishSession()
@@ -260,12 +272,12 @@ private class SequenceBuilderController(
     }
 
     private fun pushHud(idx: Int) {
-        val acc = if (trials.isEmpty()) 100 else (staircase.overallAccuracy * 100f).roundToInt()
         _hudState.value = GameHudState(
             progressLabel = "Puzzle $idx / $totalPuzzles",
             progressFraction = ((idx - 1).toFloat() / totalPuzzles).coerceIn(0f, 1f),
             currentTier = staircase.currentTier,
-            accuracyPercent = acc,
+            currentSkillLevel = staircase.skillLevel,
+            accuracyPercent = staircase.displayAccuracyPercent,
         )
     }
 
@@ -277,15 +289,17 @@ private class SequenceBuilderController(
             progressLabel = "Complete",
             progressFraction = 1f,
             currentTier = staircase.currentTier,
+            currentSkillLevel = staircase.skillLevel,
             accuracyPercent = (acc * 100f).roundToInt(),
             isFinished = true,
         )
         _summary.value = GameSummary(
             gameId = GameId.SEQUENCE_BUILDER,
-            modeLabel = if (modeId == "numeric") "Numeric Series" else "Dual-Rule Series",
+            modeLabel = if (modeId == "numeric") "Numeric Series" else "Dual-Rule Progression",
             accuracy = acc,
             medianRtMs = median,
             endTier = staircase.currentTier,
+            endSkillLevel = staircase.skillLevel,
             trials = trials.toList(),
             customMetricLabel = "MEDIAN SOLVE RT",
             customMetricValue = "${median} ms",
@@ -306,15 +320,11 @@ class SequenceBuilderPlugin @Inject constructor() : BrainGamePlugin {
     )
 
     override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
-        val ruleFamilies = if (modeId == "numeric") {
-            if (skillLevel >= 3.2f) 2 else 1
-        } else {
-            DifficultyCurves.bandedInt(skillLevel, floatArrayOf(2.2f, 4.5f, 7.0f), intArrayOf(1, 2, 3, 4))
-        }
+        val ruleFamilies = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(2.2f, 4.5f, 7.0f), intArrayOf(1, 2, 3, 4))
         val paceSec = DifficultyCurves.asymptoticDecayMs(skillLevel, 7800L, 2300L, 5.5f) / 1000f
         return listOf(
             ParameterStat("Rule depth", "$ruleFamilies / 4"),
-            ParameterStat("Target pace", "${"%.1f".format(paceSec)}s"),
+            ParameterStat("Target pace", String.format(Locale.US, "%.1fs", paceSec)),
         )
     }
 
@@ -464,7 +474,8 @@ class SequenceBuilderPlugin @Inject constructor() : BrainGamePlugin {
                             val choiceIdx = row * 2 + col
                             val item = puzzle.choices[choiceIdx]
                             val isSelected = state.selectedChoiceIdx == choiceIdx
-                            val isCorrectChoice = item.value == puzzle.answer.value
+                            val isCorrectChoice = item.value == puzzle.answer.value &&
+                                (!puzzle.showNeedle || item.angleDeg == puzzle.answer.angleDeg)
                             val showFeedback = state.selectedChoiceIdx != null
 
                             val bg = when {
@@ -521,9 +532,9 @@ class SequenceBuilderPlugin @Inject constructor() : BrainGamePlugin {
                 }
             }
 
-            // Bottom Minimal Footer
+            // Bottom Minimal Footer — reveal hidden rule only after answering
             Text(
-                text = puzzle.ruleLabel,
+                text = if (state.selectedChoiceIdx != null) puzzle.ruleLabel else "Deduce the pattern",
                 fontFamily = MindyDisplayFont,
                 fontWeight = FontWeight.Medium,
                 fontSize = 12.sp,

@@ -40,6 +40,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.Locale
 import javax.inject.Inject
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -48,13 +49,17 @@ import kotlin.math.sin
 private data class LeadLineUiState(
     val leftRailX: Float = 0.25f,
     val rightRailX: Float = 0.75f,
+    val leftPhase: Float = 0f,
+    val rightPhase: Float = 1.4f,
+    val railSpeed: Float = 0.60f,
+    val divergence: Float = 1.45f,
+    val laneTol: Float = 0.130f,
     val leftThumbX: Float? = null,
     val rightThumbX: Float? = null,
     val leftOnTrack: Boolean = false,
     val rightOnTrack: Boolean = false,
     val elapsedSec: Float = 0f,
     val combinedPct: Int = 100,
-    val railSpeed: Float = 0.85f,
 )
 
 private class LeadLineController(
@@ -65,12 +70,15 @@ private class LeadLineController(
     private val durationSec = 20f
     private var elapsed = 0f
     private var goodSec = 0f
+    private var windowElapsed = 0f
+    private var windowBothSec = 0f
+    private var leftPhase = 0f
+    private var rightPhase = 1.4f
     private var isRunning = false
     private var isPaused = false
     private val trials = mutableListOf<TrialEvent>()
-    private var lastSample = 0f
 
-    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier))
+    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier, currentSkillLevel = staircase.skillLevel))
     override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
 
     private val _summary = MutableStateFlow<GameSummary?>(null)
@@ -81,7 +89,10 @@ private class LeadLineController(
     override fun start() {
         elapsed = 0f
         goodSec = 0f
-        lastSample = 0f
+        windowElapsed = 0f
+        windowBothSec = 0f
+        leftPhase = 0f
+        rightPhase = 1.4f
         trials.clear()
         isRunning = true
         isPaused = false
@@ -103,37 +114,56 @@ private class LeadLineController(
         val speed = DifficultyCurves.asymptoticApproach(skill, start = 0.60f, ceiling = 1.85f, halfLifeLevels = 5.5f)
         val laneTol = DifficultyCurves.asymptoticApproach(skill, start = 0.130f, ceiling = 0.068f, halfLifeLevels = 6.0f)
         val divergence = DifficultyCurves.asymptoticApproach(skill, start = 1.45f, ceiling = 2.05f, halfLifeLevels = 6.0f)
-        val leftX = 0.25f + 0.14f * sin(elapsed * speed * 1.25f)
-        val rightX = 0.75f + 0.14f * sin(elapsed * speed * divergence + 1.4f)
+
+        // Integrate phases incrementally so skill updates never teleport targets
+        leftPhase += dt * speed * 1.25f
+        rightPhase += dt * speed * divergence
+        val leftX = 0.25f + 0.14f * sin(leftPhase)
+        val rightX = 0.75f + 0.14f * sin(rightPhase)
 
         val lThumb = uiState.value.leftThumbX
         val rThumb = uiState.value.rightThumbX
         val lOk = lThumb != null && abs(lThumb - leftX) <= laneTol
         val rOk = rThumb != null && abs(rThumb - rightX) <= laneTol
         val bothOk = lOk && rOk
-        if (bothOk) goodSec += dt else if (lOk || rOk) goodSec += dt * 0.45f
+        if (bothOk) {
+            goodSec += dt
+            windowBothSec += dt
+        } else if (lOk || rOk) {
+            goodSec += dt * 0.45f
+            windowBothSec += dt * 0.35f
+        }
+        windowElapsed += dt
 
-        if (elapsed - lastSample >= 2.0f) {
-            lastSample = elapsed
-            staircase.recordTrial(bothOk)
-            trials.add(TrialEvent(isCorrect = bothOk, reactionTimeMs = 1L, difficultyTier = staircase.currentTier))
-            if (!bothOk) sensory.haptics.rhythmPulse()
+        if (windowElapsed >= 2.0f) {
+            val windowOk = (windowBothSec / windowElapsed) >= 0.70f
+            val tierBefore = staircase.currentTier
+            staircase.recordTrial(windowOk)
+            trials.add(TrialEvent(isCorrect = windowOk, reactionTimeMs = 1L, difficultyTier = tierBefore))
+            if (!windowOk) sensory.haptics.rhythmPulse()
+            windowElapsed = 0f
+            windowBothSec = 0f
         }
 
         val pct = ((goodSec / elapsed.coerceAtLeast(0.1f)) * 100f).roundToInt().coerceIn(0, 100)
         uiState.value = uiState.value.copy(
             leftRailX = leftX,
             rightRailX = rightX,
+            leftPhase = leftPhase,
+            rightPhase = rightPhase,
+            railSpeed = speed,
+            divergence = divergence,
+            laneTol = laneTol,
             leftOnTrack = lOk,
             rightOnTrack = rOk,
             elapsedSec = elapsed,
             combinedPct = pct,
-            railSpeed = speed,
         )
         _hudState.value = GameHudState(
             progressLabel = "${(durationSec - elapsed).coerceAtLeast(0f).roundToInt()}s left  •  $pct%",
             progressFraction = (elapsed / durationSec).coerceIn(0f, 1f),
             currentTier = staircase.currentTier,
+            currentSkillLevel = staircase.skillLevel,
             accuracyPercent = pct,
             statusHint = "Guide BOTH tracks simultaneously with two thumbs",
         )
@@ -143,10 +173,11 @@ private class LeadLineController(
             val finalAcc = (goodSec / durationSec).coerceIn(0f, 1f)
             _summary.value = GameSummary(
                 gameId = GameId.LEAD_LINE,
-                modeLabel = "Bimanual Dual-Track",
+                modeLabel = "Two-Thumb Tracking",
                 accuracy = finalAcc,
                 medianRtMs = 0L,
                 endTier = staircase.currentTier,
+                endSkillLevel = staircase.skillLevel,
                 trials = trials.toList(),
                 customMetricLabel = "Dual-Track Sync",
                 customMetricValue = "${(finalAcc * 100f).roundToInt()}%",
@@ -170,7 +201,7 @@ class LeadLinePlugin @Inject constructor() : BrainGamePlugin {
         val speed = DifficultyCurves.asymptoticApproach(skillLevel, 0.60f, 1.85f, 5.5f)
         val tolPct = (DifficultyCurves.asymptoticApproach(skillLevel, 0.130f, 0.068f, 6.0f) * 100f).roundToInt()
         return listOf(
-            ParameterStat("Wave speed", "${"%.2f".format(speed)}×"),
+            ParameterStat("Wave speed", String.format(Locale.US, "%.2f×", speed)),
             ParameterStat("Lane width", "±$tolPct%"),
         )
     }
@@ -238,28 +269,33 @@ class LeadLinePlugin @Inject constructor() : BrainGamePlugin {
                     val controlY = size.height * 0.72f
                     drawLine(MindyColors.Hairline, Offset(midX, 0f), Offset(midX, size.height), 1.dp.toPx())
 
-                    // Draw scrolling guide rails
+                    // Draw scrolling guide rails matching exact target phase & divergence
                     val segs = 28
                     for (i in 0 until segs) {
                         val t1 = i.toFloat() / segs
                         val t2 = (i + 1).toFloat() / segs
                         val y1 = size.height * t1
                         val y2 = size.height * t2
-                        val phase1 = state.elapsedSec * state.railSpeed + (controlY / size.height - t1) * 3.0f
-                        val phase2 = state.elapsedSec * state.railSpeed + (controlY / size.height - t2) * 3.0f
-                        val lx1 = size.width * (0.25f + 0.14f * sin(phase1 * 1.3f))
-                        val lx2 = size.width * (0.25f + 0.14f * sin(phase2 * 1.3f))
-                        val rx1 = size.width * (0.75f + 0.14f * sin(phase1 * 1.7f + 1.4f))
-                        val rx2 = size.width * (0.75f + 0.14f * sin(phase2 * 1.7f + 1.4f))
+                        val lookAhead1 = (controlY / size.height - t1) * 3.0f * state.railSpeed
+                        val lookAhead2 = (controlY / size.height - t2) * 3.0f * state.railSpeed
+                        val lx1 = size.width * (0.25f + 0.14f * sin(state.leftPhase + lookAhead1 * 1.25f))
+                        val lx2 = size.width * (0.25f + 0.14f * sin(state.leftPhase + lookAhead2 * 1.25f))
+                        val rx1 = size.width * (0.75f + 0.14f * sin(state.rightPhase + lookAhead1 * state.divergence))
+                        val rx2 = size.width * (0.75f + 0.14f * sin(state.rightPhase + lookAhead2 * state.divergence))
                         drawLine(MindyColors.SpeedCyan.copy(alpha = 0.55f), Offset(lx1, y1), Offset(lx2, y2), 4.dp.toPx(), cap = StrokeCap.Round)
                         drawLine(MindyColors.FocusViolet.copy(alpha = 0.55f), Offset(rx1, y1), Offset(rx2, y2), 4.dp.toPx(), cap = StrokeCap.Round)
                     }
 
-                    // Active targets on control line
+                    // Active targets on control line sized to reflect actual lane tolerance
+                    val tolPx = size.width * state.laneTol
                     val lc = Offset(state.leftRailX * size.width, controlY)
                     val rc = Offset(state.rightRailX * size.width, controlY)
-                    drawCircle(if (state.leftOnTrack) MindyColors.LogicEmerald else MindyColors.SpeedCyan, 18.dp.toPx(), lc)
-                    drawCircle(if (state.rightOnTrack) MindyColors.LogicEmerald else MindyColors.FocusViolet, 18.dp.toPx(), rc)
+                    val lCol = if (state.leftOnTrack) MindyColors.LogicEmerald else MindyColors.SpeedCyan
+                    val rCol = if (state.rightOnTrack) MindyColors.LogicEmerald else MindyColors.FocusViolet
+                    drawCircle(lCol.copy(alpha = 0.16f), tolPx, lc)
+                    drawCircle(rCol.copy(alpha = 0.16f), tolPx, rc)
+                    drawCircle(lCol, 14.dp.toPx(), lc)
+                    drawCircle(rCol, 14.dp.toPx(), rc)
 
                     // User thumb indicators
                     state.leftThumbX?.let { drawCircle(MindyColors.TextPrimary, 10.dp.toPx(), Offset(it * size.width, controlY)) }

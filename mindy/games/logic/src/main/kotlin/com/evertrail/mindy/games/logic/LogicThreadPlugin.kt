@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,8 +45,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.util.Locale
 import javax.inject.Inject
 import kotlin.math.roundToInt
+import kotlin.random.Random
 
 private data class KnightPuzzle(
     val statements: List<Pair<String, String>>,
@@ -101,9 +105,9 @@ private class LogicThreadController(
     )
     private val starterPuzzles = listOf(
         KnightPuzzle(
-            statements = listOf("Node A" to "\"B tells the truth.\"", "Node B" to "\"A is lying.\""),
-            solution = listOf(false, true),
-            explanation = "If A lied, B is truthful (and correctly says A lies).",
+            statements = listOf("Node A" to "\"B tells the truth.\"", "Node B" to "\"Both of us are lying.\""),
+            solution = listOf(false, false),
+            explanation = "B can't truthfully claim both lie, so B lies — making A's claim false too.",
         ),
         KnightPuzzle(
             statements = listOf("Node A" to "\"We are both lying.\"", "Node B" to "\"A is lying.\""),
@@ -116,12 +120,68 @@ private class LogicThreadController(
             explanation = "A tells the truth that B lies, making B's sameness claim false.",
         ),
     )
+
+    private fun generateUniqueKnightPuzzle(nodeCount: Int): KnightPuzzle {
+        val names = listOf("Node A", "Node B", "Node C", "Node D")
+        val letters = listOf("A", "B", "C", "D")
+
+        data class Clause(val text: String, val eval: (List<Boolean>) -> Boolean)
+
+        fun randomClause(speaker: Int): Clause {
+            val others = (0 until nodeCount).filter { it != speaker }
+            val j = others.random()
+            if (others.size == 1 || Random.nextFloat() < 0.42f) {
+                return if (Random.nextBoolean()) {
+                    Clause("\"${letters[j]} is lying.\"") { a -> !a[j] }
+                } else {
+                    Clause("\"${letters[j]} tells the truth.\"") { a -> a[j] }
+                }
+            }
+            val pair = others.shuffled().take(2).sorted()
+            val x = pair[0]
+            val y = pair[1]
+            return when (Random.nextInt(4)) {
+                0 -> Clause("\"${letters[x]} and ${letters[y]} are both lying.\"") { a -> !a[x] && !a[y] }
+                1 -> Clause("\"${letters[x]} and ${letters[y]} both tell the truth.\"") { a -> a[x] && a[y] }
+                2 -> Clause("\"${letters[x]} and ${letters[y]} are the same type.\"") { a -> a[x] == a[y] }
+                else -> Clause("\"${letters[x]} and ${letters[y]} are different types.\"") { a -> a[x] != a[y] }
+            }
+        }
+
+        val totalMasks = 1 shl nodeCount
+        repeat(240) {
+            val clauses = (0 until nodeCount).map { randomClause(it) }
+            var found: List<Boolean>? = null
+            var count = 0
+            for (mask in 0 until totalMasks) {
+                val assign = List(nodeCount) { bit -> ((mask shr bit) and 1) == 1 }
+                val ok = (0 until nodeCount).all { i -> assign[i] == clauses[i].eval(assign) }
+                if (ok) {
+                    count++
+                    found = assign
+                    if (count > 1) break
+                }
+            }
+            if (count == 1 && found != null) {
+                val summary = found.mapIndexed { i, t -> "${letters[i]}=${if (t) "TRUTH" else "LIE"}" }.joinToString(", ")
+                return KnightPuzzle(
+                    statements = clauses.mapIndexed { i, c -> names[i] to c.text },
+                    solution = found,
+                    explanation = "Only ($summary) satisfies every statement.",
+                )
+            }
+        }
+        return puzzles.random()
+    }
+
     private var activePuzzles: List<KnightPuzzle> = puzzles
     private var idx = 0
     private var startMs = 0L
+    private var paused = false
+    private var finished = false
     private val trials = mutableListOf<TrialEvent>()
 
-    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier))
+    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier, currentSkillLevel = staircase.skillLevel))
     override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
 
     private val _summary = MutableStateFlow<GameSummary?>(null)
@@ -131,19 +191,28 @@ private class LogicThreadController(
 
     override fun start() {
         idx = 0
+        paused = false
+        finished = false
         trials.clear()
         val skill = staircase.skillLevel
         activePuzzles = when {
-            skill < 2.2f -> starterPuzzles + puzzles.take(2)
-            skill < 5.0f -> puzzles.take(5)
-            else -> puzzles.shuffled()
+            skill < 2.2f -> starterPuzzles.shuffled() + List(3) { generateUniqueKnightPuzzle(2) }
+            skill < 6.5f -> (puzzles.shuffled().take(3) + List(3) { generateUniqueKnightPuzzle(3) }).shuffled()
+            else -> List(6) { generateUniqueKnightPuzzle(4) }
         }
         loadPuzzle()
     }
 
-    override fun pause() {}
-    override fun resume() { startMs = System.currentTimeMillis() }
-    override fun stop() { scope.cancel() }
+    override fun pause() { paused = true }
+    override fun resume() {
+        if (finished) return
+        paused = false
+        startMs = System.currentTimeMillis()
+    }
+    override fun stop() {
+        finished = true
+        scope.cancel()
+    }
 
     private fun loadPuzzle() {
         if (idx >= activePuzzles.size) {
@@ -157,14 +226,16 @@ private class LogicThreadController(
             progressLabel = "Deduction ${idx + 1} / ${activePuzzles.size}",
             progressFraction = idx.toFloat() / activePuzzles.size.toFloat(),
             currentTier = staircase.currentTier,
-            accuracyPercent = (staircase.overallAccuracy * 100f).roundToInt(),
+            currentSkillLevel = staircase.skillLevel,
+            accuracyPercent = staircase.displayAccuracyPercent,
             statusHint = "Tap each node to toggle TRUTH / LIE, then Verify",
         )
     }
 
     fun toggleNode(nodeIdx: Int) {
+        if (paused || finished) return
         val state = uiState.value
-        if (state.locked) return
+        if (state.locked || nodeIdx !in state.toggles.indices) return
         sensory.haptics.rhythmPulse()
         val updated = state.toggles.toMutableList()
         updated[nodeIdx] = !updated[nodeIdx]
@@ -172,14 +243,16 @@ private class LogicThreadController(
     }
 
     fun verify() {
+        if (paused || finished) return
         val state = uiState.value
         if (state.locked) return
         val correct = state.toggles == state.puzzle.solution
         val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - startMs, baselineLatencyMs)
         if (correct) sensory.onHit() else sensory.onError()
+        val tierBefore = staircase.currentTier
         val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 15000L, floorMs = 5200L, halfLifeLevels = 5.5f)
-        staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt, weight = 1.4f)
-        trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
+        staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt, weight = 1.6f)
+        trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, difficultyTier = tierBefore))
         uiState.value = state.copy(
             locked = true,
             lastCorrect = correct,
@@ -187,18 +260,21 @@ private class LogicThreadController(
         )
         scope.launch {
             delay(1450L)
+            if (finished) return@launch
             idx++
             loadPuzzle()
         }
     }
 
     private fun finishSession() {
+        finished = true
         _summary.value = GameSummary(
             gameId = GameId.LOGIC_THREAD,
-            modeLabel = "Knights & Knaves",
+            modeLabel = "Hypothesis Toggle",
             accuracy = staircase.overallAccuracy,
             medianRtMs = TelemetryCalculator.medianReactionTimeMs(trials),
             endTier = staircase.currentTier,
+            endSkillLevel = staircase.skillLevel,
             trials = trials.toList(),
             customMetricLabel = "Threads Resolved",
             customMetricValue = "${trials.count { it.isCorrect }} / ${activePuzzles.size}",
@@ -211,18 +287,23 @@ class LogicThreadPlugin @Inject constructor() : BrainGamePlugin {
     override val title = "Logic Thread"
     override val category = CognitiveCategory.LOGIC
     override val accentColor = MindyColors.LogicEmerald
+    override val defaultWarmupTrials: Int = 1
     override val instructionSummary =
         "Every node either ALWAYS tells the truth or ALWAYS lies. Tap each node to toggle your hypothesis (TRUTH / LIE) until zero contradictions remain."
     override val modes = listOf(
-        GameModeOption("knights", "Hypothesis Toggle", "Mathematically unique 2→3-node deduction threads."),
+        GameModeOption("knights", "Hypothesis Toggle", "Mathematically unique 2→4-node deduction threads."),
     )
 
     override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
-        val nodes = if (skillLevel < 2.2f) "2–3 nodes" else "3 nodes"
+        val nodes = when {
+            skillLevel < 2.2f -> "2 nodes"
+            skillLevel < 6.5f -> "3 nodes"
+            else -> "4 nodes"
+        }
         val paceSec = DifficultyCurves.asymptoticDecayMs(skillLevel, 15000L, 5200L, 5.5f) / 1000f
         return listOf(
             ParameterStat("Statements", nodes),
-            ParameterStat("Target pace", "${"%.1f".format(paceSec)}s"),
+            ParameterStat("Target pace", String.format(Locale.US, "%.1fs", paceSec)),
         )
     }
 
@@ -259,7 +340,12 @@ class LogicThreadPlugin @Inject constructor() : BrainGamePlugin {
                 .padding(horizontal = 20.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 state.puzzle.statements.forEachIndexed { idx, (name, quote) ->
                     val isTruth = state.toggles.getOrElse(idx) { true }
                     val accent = if (isTruth) MindyColors.LogicEmerald else MindyColors.SignalCoral
@@ -267,7 +353,7 @@ class LogicThreadPlugin @Inject constructor() : BrainGamePlugin {
                         accentColor = accent,
                         onClick = { ctrl.toggleNode(idx) },
                         modifier = Modifier.fillMaxWidth(),
-                        height = 96.dp,
+                        height = if (state.puzzle.statements.size >= 4) 84.dp else 96.dp,
                         active = true,
                         enabled = !state.locked,
                         cornerRadius = 16.dp,

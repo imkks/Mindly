@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -52,6 +54,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.util.Locale
 import javax.inject.Inject
 import kotlin.math.roundToInt
 
@@ -109,16 +112,50 @@ private class PackIt3DController(
         listOf(
             listOf(0 to 0, 0 to 1, 1 to 1, 1 to 2), // S-tetromino
             listOf(1 to 0, 2 to 0, 3 to 0, 3 to 1), // L-tetromino
-            listOf(2 to 1, 2 to 2, 3 to 2, 3 to 3), // Z/L
+            listOf(2 to 1, 2 to 2, 3 to 2, 3 to 3), // Z-tetromino
             listOf(0 to 2, 0 to 3, 1 to 3, 2 to 3), // L bottom
         ),
+        listOf(
+            listOf(0 to 0, 1 to 0, 1 to 1, 2 to 1), // Z top
+            listOf(2 to 0, 3 to 0, 3 to 1, 3 to 2), // L right
+            listOf(0 to 1, 0 to 2, 0 to 3, 1 to 2), // T left
+            listOf(2 to 2, 1 to 3, 2 to 3, 3 to 3), // T bottom
+        ),
+        listOf(
+            listOf(0 to 0, 0 to 1, 0 to 2, 1 to 0), // L left
+            listOf(1 to 1, 2 to 0, 2 to 1, 3 to 0), // S top
+            listOf(3 to 1, 3 to 2, 3 to 3, 2 to 2), // T right
+            listOf(0 to 3, 1 to 2, 1 to 3, 2 to 3), // T bottom
+        ),
+        listOf(
+            listOf(0 to 0, 1 to 0, 0 to 1, 1 to 1), // O top-left
+            listOf(2 to 0, 3 to 0, 2 to 1, 2 to 2), // L top-right
+            listOf(3 to 1, 3 to 2, 3 to 3, 2 to 3), // L bottom-right
+            listOf(0 to 2, 1 to 2, 0 to 3, 1 to 3), // O bottom-left
+        ),
+        listOf(
+            listOf(0 to 0, 0 to 1, 1 to 0, 2 to 0), // L top
+            listOf(3 to 0, 3 to 1, 2 to 1, 1 to 1), // L upper-mid
+            listOf(0 to 2, 1 to 2, 2 to 2, 0 to 3), // L lower-mid
+            listOf(3 to 2, 1 to 3, 2 to 3, 3 to 3), // L bottom
+        ),
+        listOf(
+            listOf(0 to 0, 1 to 0, 2 to 0, 2 to 1), // L top
+            listOf(3 to 0, 3 to 1, 3 to 2, 3 to 3), // I right
+            listOf(0 to 1, 0 to 2, 1 to 1, 1 to 2), // O mid-left
+            listOf(0 to 3, 1 to 3, 2 to 3, 2 to 2), // L bottom
+        ),
     )
+    private var activePartitions: List<List<List<Pair<Int, Int>>>> = cleanPartitions
     private var boardErrors = 0
     private var idx = 0
     private var startMs = 0L
+    private var locked = false
+    private var paused = false
+    private var finished = false
     private val trials = mutableListOf<TrialEvent>()
 
-    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier))
+    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier, currentSkillLevel = staircase.skillLevel))
     override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
 
     private val _summary = MutableStateFlow<GameSummary?>(null)
@@ -128,22 +165,41 @@ private class PackIt3DController(
 
     override fun start() {
         idx = 0
+        locked = false
+        paused = false
+        finished = false
         trials.clear()
+        val skill = staircase.skillLevel
+        val easyPool = listOf(cleanPartitions[0], cleanPartitions[5], cleanPartitions[7], cleanPartitions[1], cleanPartitions[2])
+        val hardPool = listOf(cleanPartitions[1], cleanPartitions[2], cleanPartitions[3], cleanPartitions[4], cleanPartitions[6])
+        activePartitions = if (skill < 4.5f) {
+            easyPool.shuffled()
+        } else {
+            hardPool.shuffled()
+        }
         loadBoard()
     }
 
-    override fun pause() {}
-    override fun resume() { startMs = System.currentTimeMillis() }
-    override fun stop() { scope.cancel() }
+    override fun pause() { paused = true }
+    override fun resume() {
+        if (finished) return
+        paused = false
+        startMs = System.currentTimeMillis()
+    }
+    override fun stop() {
+        finished = true
+        scope.cancel()
+    }
 
     private fun loadBoard() {
-        if (idx >= cleanPartitions.size) {
+        if (idx >= activePartitions.size) {
             finishSession()
             return
         }
         val skill = staircase.effectiveSkillLevel
-        val partition = cleanPartitions[idx]
+        val partition = activePartitions[idx]
         boardErrors = 0
+        locked = false
         val pieces = partition.mapIndexed { id, cells ->
             val minC = cells.minOf { it.first }
             val minR = cells.minOf { it.second }
@@ -165,11 +221,13 @@ private class PackIt3DController(
     }
 
     fun selectPiece(id: Int) {
+        if (paused || finished || locked) return
         sensory.haptics.rhythmPulse()
         uiState.value = uiState.value.copy(selectedPieceId = id)
     }
 
     fun rotateSelected() {
+        if (paused || finished || locked) return
         val state = uiState.value
         sensory.haptics.hit()
         val updated = state.pieces.map { p ->
@@ -179,6 +237,7 @@ private class PackIt3DController(
     }
 
     fun tapBoard(col: Int, row: Int) {
+        if (paused || finished || locked) return
         val state = uiState.value
         val existing = state.board[row * 4 + col]
         if (existing != -1) {
@@ -214,14 +273,17 @@ private class PackIt3DController(
         uiState.value = state.copy(pieces = updatedPieces, board = nextBoard, selectedPieceId = nextUnplaced, note = "Snapped!")
 
         if (nextBoard.none { it == -1 }) {
+            locked = true
             val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - startMs, baselineLatencyMs)
+            val tierBefore = staircase.currentTier
             val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 24000L, floorMs = 7500L, halfLifeLevels = 5.5f)
             val clean = boardErrors <= 2
             staircase.recordTrial(clean, reactionTimeMs = rt, targetRtMs = targetRt, weight = 1.6f)
-            trials.add(TrialEvent(isCorrect = clean, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
-            updateHud("Container packed 100%!")
+            trials.add(TrialEvent(isCorrect = clean, reactionTimeMs = rt, difficultyTier = tierBefore))
+            updateHud(if (clean) "Container packed cleanly!" else "Packed ($boardErrors slips)")
             scope.launch {
                 delay(900L)
+                if (finished) return@launch
                 idx++
                 loadBoard()
             }
@@ -230,24 +292,27 @@ private class PackIt3DController(
 
     private fun updateHud(hint: String) {
         _hudState.value = GameHudState(
-            progressLabel = "Crate ${idx + 1} / ${cleanPartitions.size}",
-            progressFraction = idx.toFloat() / cleanPartitions.size.toFloat(),
+            progressLabel = "Crate ${(idx + 1).coerceAtMost(activePartitions.size)} / ${activePartitions.size}",
+            progressFraction = idx.toFloat() / activePartitions.size.toFloat().coerceAtLeast(1f),
             currentTier = staircase.currentTier,
-            accuracyPercent = (staircase.overallAccuracy * 100f).roundToInt(),
+            currentSkillLevel = staircase.skillLevel,
+            accuracyPercent = staircase.displayAccuracyPercent,
             statusHint = hint,
         )
     }
 
     private fun finishSession() {
+        finished = true
         _summary.value = GameSummary(
             gameId = GameId.PACK_IT_3D,
-            modeLabel = "Exact Bin-Packing",
-            accuracy = 1f,
+            modeLabel = "Guaranteed Tilings",
+            accuracy = staircase.overallAccuracy,
             medianRtMs = TelemetryCalculator.medianReactionTimeMs(trials),
             endTier = staircase.currentTier,
+            endSkillLevel = staircase.skillLevel,
             trials = trials.toList(),
-            customMetricLabel = "Crates Packed",
-            customMetricValue = "${cleanPartitions.size} / ${cleanPartitions.size}",
+            customMetricLabel = "Clean Crates",
+            customMetricValue = "${trials.count { it.isCorrect }} / ${activePartitions.size}",
         )
     }
 }
@@ -257,6 +322,7 @@ class PackIt3DPlugin @Inject constructor() : BrainGamePlugin {
     override val title = "Pack It 3D"
     override val category = CognitiveCategory.LOGIC
     override val accentColor = MindyColors.LogicEmerald
+    override val defaultWarmupTrials: Int = 0
     override val instructionSummary =
         "Select each polycube block below, tap ROTATE 90°, and snap it into the 4×4 container until every cell is filled cleanly. Tap any placed piece to lift it back up."
     override val modes = listOf(
@@ -272,7 +338,7 @@ class PackIt3DPlugin @Inject constructor() : BrainGamePlugin {
         val paceSec = DifficultyCurves.asymptoticDecayMs(skillLevel, 24000L, 7500L, 5.5f) / 1000f
         return listOf(
             ParameterStat("Piece spin", rotLabel),
-            ParameterStat("Target pace", "${"%.0f".format(paceSec)}s"),
+            ParameterStat("Target pace", String.format(Locale.US, "%.0fs", paceSec)),
         )
     }
 
@@ -353,7 +419,14 @@ class PackIt3DPlugin @Inject constructor() : BrainGamePlugin {
             }
 
             // Piece Tray + Rotate button
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                if (state.note.isNotBlank()) {
+                    Text(
+                        text = state.note,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (state.note.startsWith("Doesn't")) MindyColors.SignalCoral else MindyColors.TextSecondary,
+                    )
+                }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     state.pieces.forEach { piece ->
                         val isSel = piece.id == state.selectedPieceId

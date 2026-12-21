@@ -86,10 +86,15 @@ private class ShapeSortController(
     private var perseverativeErrors = 0
     private val trials = mutableListOf<TrialEvent>()
     private var isRuleSwitchTrial = false
+    private var inDiscoveryWindow = false
+    private var discoveryMissesOnShift = 0
+    private var receivedErrorOnShift = false
+    private var paused = false
+    private var finished = false
 
     // 3 fixed reference bins matching index 0, 1, 2:
     // Bin 0: 1 Cyan Circle | Bin 1: 2 Magenta Triangles | Bin 2: 3 Amber Squares
-    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier))
+    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier, currentSkillLevel = staircase.skillLevel))
     override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
 
     private val _summary = MutableStateFlow<GameSummary?>(null)
@@ -112,13 +117,26 @@ private class ShapeSortController(
         previousRule = null
         activeRule = activePool().random()
         shiftThreshold = nextShiftThreshold()
+        isRuleSwitchTrial = false
+        inDiscoveryWindow = modeId != "cued"
+        discoveryMissesOnShift = 0
+        receivedErrorOnShift = false
+        paused = false
+        finished = false
         trials.clear()
         nextToken()
     }
 
-    override fun pause() {}
-    override fun resume() { trialStartMs = System.currentTimeMillis() }
-    override fun stop() { scope.cancel() }
+    override fun pause() { paused = true }
+    override fun resume() {
+        if (finished) return
+        paused = false
+        trialStartMs = System.currentTimeMillis()
+    }
+    override fun stop() {
+        finished = true
+        scope.cancel()
+    }
 
     private fun nextToken() {
         if (currentTrial >= totalTrials) {
@@ -126,13 +144,14 @@ private class ShapeSortController(
             return
         }
         currentTrial++
-        // Generate ambiguous card where attributes point to distinct bins (classic WCST!)
+        // Generate ambiguous card where active attributes point to distinct bins (classic WCST)
         val c = Random.nextInt(3)
-        val s = TokenShape.entries[Random.nextInt(3)]
-        val n = Random.nextInt(1, 4)
+        var sIdx = Random.nextInt(3)
+        while (sIdx == c) sIdx = Random.nextInt(3)
+        val n = (0..2).firstOrNull { it != c && it != sIdx }?.plus(1) ?: Random.nextInt(1, 4)
         trialStartMs = System.currentTimeMillis()
         uiState.value = uiState.value.copy(
-            token = WcstToken(colorIdx = c, shape = s, count = n),
+            token = WcstToken(colorIdx = c, shape = TokenShape.entries[sIdx], count = n),
             streak = streakOnRule,
             perseverativeErrors = perseverativeErrors,
         )
@@ -143,33 +162,49 @@ private class ShapeSortController(
     }
 
     fun selectBin(binIndex: Int) {
+        if (paused || finished) return
         val token = uiState.value.token
         val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - trialStartMs, baselineLatencyMs)
 
         val correctBin = binFor(token, activeRule)
         val correct = binIndex == correctBin
+        val wasSwitchTrial = isRuleSwitchTrial
+        val tierBefore = staircase.currentTier
+        val isSilentWcst = modeId != "cued"
 
         if (correct) {
             sensory.onHit()
             streakOnRule++
             isRuleSwitchTrial = false
+            inDiscoveryWindow = false
+            discoveryMissesOnShift = 0
+            receivedErrorOnShift = false
         } else {
             sensory.onError()
             val prevBin = previousRule?.let { binFor(token, it) }
-            if (prevBin != null && binIndex == prevBin) {
+            // Count perseverative errors only after negative feedback (not the initial blind shift probe)
+            if (receivedErrorOnShift && prevBin != null && binIndex == prevBin) {
                 perseverativeErrors++
             }
+            receivedErrorOnShift = true
             streakOnRule = 0
+            if (isSilentWcst && inDiscoveryWindow) {
+                discoveryMissesOnShift++
+            }
         }
 
+        // Exempt unavoidable blind discovery probe (first miss after a silent shift) from staircase penalty
+        val exemptDiscoveryMiss = isSilentWcst && !correct && inDiscoveryWindow && discoveryMissesOnShift == 1
         val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 2400L, floorMs = 780L, halfLifeLevels = 5.5f)
-        staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt)
+        if (!exemptDiscoveryMiss) {
+            staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt)
+        }
         trials.add(
             TrialEvent(
                 isCorrect = correct,
                 reactionTimeMs = rt,
-                isSwitchTrial = isRuleSwitchTrial,
-                difficultyTier = staircase.currentTier,
+                isSwitchTrial = wasSwitchTrial,
+                difficultyTier = tierBefore,
             )
         )
 
@@ -181,8 +216,16 @@ private class ShapeSortController(
             streakOnRule = 0
             shiftThreshold = nextShiftThreshold()
             isRuleSwitchTrial = true
-            sensory.onRuleShift()
-            note = if (modeId == "cued") "Rule shifted → ${activeRule.name}" else "Silent shift occurred…"
+            if (isSilentWcst) {
+                // Keep WCST shift genuinely silent (no audio chime or spoiled text banner)
+                inDiscoveryWindow = true
+                discoveryMissesOnShift = 0
+                receivedErrorOnShift = false
+                note = "Match!"
+            } else {
+                sensory.onRuleShift()
+                note = "Rule shifted → ${activeRule.name}"
+            }
         }
 
         uiState.value = uiState.value.copy(lastFeedback = correct, ruleJustShiftedNote = note)
@@ -200,18 +243,21 @@ private class ShapeSortController(
             progressLabel = "Card $currentTrial / $totalTrials",
             progressFraction = (currentTrial - 1).coerceAtLeast(0).toFloat() / totalTrials.toFloat(),
             currentTier = staircase.currentTier,
-            accuracyPercent = (staircase.overallAccuracy * 100f).roundToInt(),
+            currentSkillLevel = staircase.skillLevel,
+            accuracyPercent = staircase.displayAccuracyPercent,
             statusHint = hint,
         )
     }
 
     private fun finishSession() {
+        finished = true
         _summary.value = GameSummary(
             gameId = GameId.SHAPE_SORT,
-            modeLabel = if (modeId == "cued") "Cued Sorting" else "Silent WCST",
+            modeLabel = if (modeId == "cued") "Cued Rule" else "Silent WCST",
             accuracy = staircase.overallAccuracy,
             medianRtMs = TelemetryCalculator.medianReactionTimeMs(trials),
             endTier = staircase.currentTier,
+            endSkillLevel = staircase.skillLevel,
             trials = trials.toList(),
             customMetricLabel = "Perseverative Errors",
             customMetricValue = "$perseverativeErrors",
@@ -234,11 +280,11 @@ class ShapeSortPlugin @Inject constructor() : BrainGamePlugin {
     override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
         val dims = if (skillLevel < 2.8f) 2 else 3
         val shift = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(3.0f, 6.0f, 9.0f), intArrayOf(7, 6, 5, 4))
-        val pace = DifficultyCurves.asymptoticDecayMs(skillLevel, 2400L, 780L, 5.5f)
+        val cues = if (modeId == "cued") "Explicit" else "Silent"
         return listOf(
             ParameterStat("Dimensions", "$dims"),
             ParameterStat("Shift cadence", "Every $shift–${shift + 1}"),
-            ParameterStat("Target pace", "$pace ms"),
+            ParameterStat("Rule cues", cues),
         )
     }
 

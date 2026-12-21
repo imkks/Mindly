@@ -78,9 +78,12 @@ private class MentalSprintController(
     private var trialStartMs = 0L
     private var lastRule: SprintRule? = null
     private var trialsOnCurrentRule = 0
+    private var repeatAnchorIndices: Set<Int> = emptySet()
+    private var paused = false
+    private var finished = false
     private val trials = mutableListOf<TrialEvent>()
 
-    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier))
+    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier, currentSkillLevel = staircase.skillLevel))
     override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
 
     private val _summary = MutableStateFlow<GameSummary?>(null)
@@ -92,13 +95,24 @@ private class MentalSprintController(
         currentTrial = 0
         lastRule = null
         trialsOnCurrentRule = 0
+        paused = false
+        finished = false
         trials.clear()
+        // Ensure at least 5 repeat trials exist even at rapid blockLen=1 so Mixing Cost never starves
+        repeatAnchorIndices = (2..totalTrials).shuffled().take(5).toSet()
         nextTrial()
     }
 
-    override fun pause() {}
-    override fun resume() { trialStartMs = System.currentTimeMillis() }
-    override fun stop() { scope.cancel() }
+    override fun pause() { paused = true }
+    override fun resume() {
+        if (finished) return
+        paused = false
+        trialStartMs = System.currentTimeMillis()
+    }
+    override fun stop() {
+        finished = true
+        scope.cancel()
+    }
 
     private fun nextTrial() {
         if (currentTrial >= totalTrials) {
@@ -109,8 +123,11 @@ private class MentalSprintController(
         val activeRules = DifficultyCurves.bandedInt(skill, floatArrayOf(2.2f, 4.2f), intArrayOf(2, 3, 4))
         val pool = SprintRule.entries.take(activeRules)
         val blockLen = DifficultyCurves.bandedInt(skill, floatArrayOf(2.5f, 5.2f, 8.2f), intArrayOf(5, 4, 2, 1))
+        val nextNum = currentTrial + 1
         val rule = if (lastRule == null || lastRule !in pool) {
             pool.first()
+        } else if (blockLen == 1 && nextNum in repeatAnchorIndices) {
+            lastRule!!
         } else if (trialsOnCurrentRule >= blockLen) {
             pool.filter { it != lastRule }.random()
         } else {
@@ -127,19 +144,26 @@ private class MentalSprintController(
 
         val nextState = when (rule) {
             SprintRule.PARITY -> {
-                val n = Random.nextInt(1, 10)
+                val n = if (skill >= 6.0f) Random.nextInt(10, 99) else Random.nextInt(1, 10)
                 SprintUiState(rule, "$n", MindyColors.TextPrimary, n % 2 == 1, isSwitch)
             }
             SprintRule.STROOP -> {
                 val inkIsCyan = Random.nextBoolean()
-                val word = if (Random.nextBoolean()) "CORAL" else "CYAN"
+                val incongruentChance = DifficultyCurves.asymptoticApproach(skill, 0.50f, 0.85f, 5.5f)
+                val word = if (Random.nextFloat() < incongruentChance) {
+                    if (inkIsCyan) "CORAL" else "CYAN"
+                } else {
+                    if (inkIsCyan) "CYAN" else "CORAL"
+                }
                 SprintUiState(rule, word, if (inkIsCyan) MindyColors.SpeedCyan else MindyColors.SignalCoral, inkIsCyan, isSwitch)
             }
             SprintRule.HIGHER -> {
                 val a = Random.nextInt(10, 99)
-                var b = Random.nextInt(10, 99)
-                while (b == a) b = Random.nextInt(10, 99)
-                SprintUiState(rule, "$a   |   $b", MindyColors.TextPrimary, a > b, isSwitch)
+                val maxDelta = DifficultyCurves.bandedInt(skill, floatArrayOf(4.5f, 8.0f), intArrayOf(45, 16, 6))
+                val delta = Random.nextInt(1, maxDelta + 1)
+                val b = if (Random.nextBoolean()) (a + delta).coerceAtMost(99) else (a - delta).coerceAtLeast(10)
+                val finalB = if (b == a) (if (a < 99) a + 1 else a - 1) else b
+                SprintUiState(rule, "$a   |   $finalB", MindyColors.TextPrimary, a > finalB, isSwitch)
             }
             SprintRule.ARROW -> {
                 val left = Random.nextBoolean()
@@ -152,30 +176,35 @@ private class MentalSprintController(
             progressLabel = "Sprint $currentTrial / $totalTrials",
             progressFraction = (currentTrial - 1).coerceAtLeast(0).toFloat() / totalTrials.toFloat(),
             currentTier = staircase.currentTier,
-            accuracyPercent = (staircase.overallAccuracy * 100f).roundToInt(),
+            currentSkillLevel = staircase.skillLevel,
+            accuracyPercent = staircase.displayAccuracyPercent,
             statusHint = if (isSwitch) "RULE SHIFT → ${rule.label}" else rule.label,
         )
     }
 
     fun respond(userLeft: Boolean) {
+        if (paused || finished) return
         val state = uiState.value
         val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - trialStartMs, baselineLatencyMs)
         val correct = userLeft == state.expectedLeft
         if (correct) sensory.onHit() else sensory.onError()
+        val tierBefore = staircase.currentTier
         val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 2000L, floorMs = 580L, halfLifeLevels = 5.5f)
         staircase.recordTrial(correct, reactionTimeMs = rt, targetRtMs = targetRt)
-        trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, isSwitchTrial = state.isSwitchTrial, difficultyTier = staircase.currentTier))
+        trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, isSwitchTrial = state.isSwitchTrial, difficultyTier = tierBefore))
         nextTrial()
     }
 
     private fun finishSession() {
+        finished = true
         val mixingCost = TelemetryCalculator.computeSwitchCostMs(trials)
         _summary.value = GameSummary(
             gameId = GameId.MENTAL_SPRINT,
-            modeLabel = "4-Rule Micro-Medley",
+            modeLabel = "4-Rule Gauntlet",
             accuracy = staircase.overallAccuracy,
             medianRtMs = TelemetryCalculator.medianReactionTimeMs(trials),
             endTier = staircase.currentTier,
+            endSkillLevel = staircase.skillLevel,
             trials = trials.toList(),
             customMetricLabel = "Global Mixing Cost",
             customMetricValue = mixingCost?.let { "$it ms" } ?: "—",
@@ -189,7 +218,7 @@ class MentalSprintPlugin @Inject constructor() : BrainGamePlugin {
     override val category = CognitiveCategory.FLEXIBILITY
     override val accentColor = MindyColors.FlexMagenta
     override val instructionSummary =
-        "A rapid 4-rule medley cycling every 4 trials: Parity → Stroop Ink → Higher Number → Arrow Direction. Pivot instantly without losing speed!"
+        "A rapid adaptive medley mixing Parity, Stroop Ink, Higher Number, and Arrow Direction as your level climbs. Pivot instantly without losing speed!"
     override val modes = listOf(
         GameModeOption("medley", "4-Rule Gauntlet", "Measures global mixing cost across diverse executive tasks."),
     )

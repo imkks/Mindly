@@ -58,16 +58,17 @@ class MarkovBiasPredictor(
      * falling back to Win-Stay/Lose-Shift and frequency imbalance.
      * Also returns a confidence score in [0.5f, 0.99f].
      */
-    fun predictNextWithConfidence(): Pair<Int, Float> {
+    fun predictNextWithConfidence(orderOverride: Int = maxOrder): Pair<Int, Float> {
         if (history.size < 2) {
             return if (leftTotal > rightTotal) 0 to 0.52f else 1 to 0.52f
         }
 
+        val activeOrder = orderOverride.coerceIn(1, maxOrder)
         var scoreRight = 0.0
         var totalWeight = 0.0
 
         // Multi-order Markov voting (higher order gets stronger weight when supported by data)
-        for (order in 1..maxOrder) {
+        for (order in 1..activeOrder) {
             if (history.size >= order) {
                 val ctx = history.takeLast(order).joinToString("")
                 val counts = markovTables[order - 1][ctx]

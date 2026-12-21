@@ -55,14 +55,17 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.util.Locale
 import javax.inject.Inject
 import kotlin.math.roundToInt
 
 private enum class PatternPhase { SHOWING, DELAY, INPUT, FEEDBACK }
 
 private data class PatternUiState(
+    val gridDim: Int = 4,
     val phase: PatternPhase = PatternPhase.SHOWING,
     val activeLitCell: Int? = null,
+    val sequence: List<Int> = emptyList(),
     val patternSet: Set<Int> = emptySet(),
     val userInput: List<Int> = emptyList(),
     val isSequenceMode: Boolean = true,
@@ -81,12 +84,15 @@ private class PatternRecallController(
     private var currentRound = 0
     private var sequence = emptyList<Int>()
     private var inputStartMs = 0L
+    private var pauseStartMs = 0L
+    private var pausedAccumMs = 0L
     private var isPaused = false
+    private var finished = false
     private var job: Job? = null
     private var maxPatternSpan = 0
     private val trials = mutableListOf<TrialEvent>()
 
-    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier))
+    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier, currentSkillLevel = staircase.skillLevel))
     override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
 
     private val _summary = MutableStateFlow<GameSummary?>(null)
@@ -96,43 +102,65 @@ private class PatternRecallController(
 
     override fun start() {
         currentRound = 0
+        isPaused = false
+        finished = false
+        pauseStartMs = 0L
+        pausedAccumMs = 0L
         trials.clear()
         maxPatternSpan = 0
         nextRound()
     }
 
     override fun pause() {
+        if (isPaused || finished) return
         isPaused = true
+        pauseStartMs = System.currentTimeMillis()
         job?.cancel()
     }
 
     override fun resume() {
-        if (!isPaused) return
+        if (!isPaused || finished) return
         isPaused = false
-        if (uiState.value.phase != PatternPhase.INPUT) nextRound()
+        val delta = if (pauseStartMs > 0L) (System.currentTimeMillis() - pauseStartMs).coerceAtLeast(0L) else 0L
+        pauseStartMs = 0L
+        when (uiState.value.phase) {
+            PatternPhase.INPUT -> pausedAccumMs += delta
+            PatternPhase.FEEDBACK -> nextRound()
+            PatternPhase.SHOWING, PatternPhase.DELAY -> {
+                currentRound = (currentRound - 1).coerceAtLeast(0)
+                nextRound()
+            }
+        }
     }
 
     override fun stop() {
+        finished = true
         job?.cancel()
         scope.cancel()
     }
 
     private fun nextRound() {
-        if (isPaused) return
+        if (isPaused || finished) return
         if (currentRound >= totalRounds) {
             finishSession()
             return
         }
         currentRound++
         val skill = staircase.effectiveSkillLevel
-        val span = DifficultyCurves.bandedInt(skill, floatArrayOf(2.2f, 3.8f, 5.4f, 7.0f, 8.6f, 10.2f, 12.0f), intArrayOf(3, 4, 5, 6, 7, 8, 9, 10))
+        val dim = if (skill >= 8.0f) 5 else 4
+        val cellCount = dim * dim
+        val rawSpan = DifficultyCurves.bandedInt(skill, floatArrayOf(2.2f, 3.8f, 5.4f, 7.0f, 8.6f, 10.2f, 12.0f), intArrayOf(3, 4, 5, 6, 7, 8, 9, 10))
+        val span = if (isSequence) rawSpan.coerceAtMost(cellCount) else rawSpan.coerceAtMost(cellCount / 2)
         val flashMs = DifficultyCurves.asymptoticDecayMs(skill, startMs = 560L, floorMs = 210L, halfLifeLevels = 5.5f)
         val blockEncodeMs = DifficultyCurves.asymptoticDecayMs(skill, startMs = 1750L, floorMs = 680L, halfLifeLevels = 5.5f)
         val delayMs = DifficultyCurves.lerpLong(skill, atL1 = 700L, atL10 = 1500L)
-        sequence = (0 until 16).shuffled().take(span)
+        sequence = (0 until cellCount).shuffled().take(span)
+        pausedAccumMs = 0L
 
         uiState.value = PatternUiState(
+            gridDim = dim,
             phase = PatternPhase.SHOWING,
+            sequence = sequence,
             patternSet = sequence.toSet(),
             isSequenceMode = isSequence,
         )
@@ -141,11 +169,14 @@ private class PatternRecallController(
         job?.cancel()
         job = scope.launch {
             delay(400L)
+            if (isPaused || finished) return@launch
             if (isSequence) {
                 for ((idx, tile) in sequence.withIndex()) {
+                    if (isPaused || finished) return@launch
                     sensory.onTone(idx % 10)
                     uiState.value = uiState.value.copy(activeLitCell = tile)
                     delay(flashMs)
+                    if (isPaused || finished) return@launch
                     uiState.value = uiState.value.copy(activeLitCell = null)
                     delay((flashMs * 0.35f).toLong().coerceAtLeast(80L))
                 }
@@ -153,10 +184,13 @@ private class PatternRecallController(
                 sensory.onTone(5)
                 delay(blockEncodeMs)
             }
+            if (isPaused || finished) return@launch
             uiState.value = uiState.value.copy(phase = PatternPhase.DELAY, activeLitCell = null)
             updateHud("Hold it in memory…")
             delay(delayMs)
+            if (isPaused || finished) return@launch
             inputStartMs = System.currentTimeMillis()
+            pausedAccumMs = 0L
             uiState.value = uiState.value.copy(phase = PatternPhase.INPUT)
             updateHud(if (isSequence) "Tap the tiles in exact order" else "Tap all $span tiles")
         }
@@ -164,7 +198,7 @@ private class PatternRecallController(
 
     fun tapCell(index: Int) {
         val state = uiState.value
-        if (state.phase != PatternPhase.INPUT || isPaused || index in state.userInput) return
+        if (state.phase != PatternPhase.INPUT || isPaused || finished || index in state.userInput) return
 
         val nextInput = state.userInput + index
         sensory.onTone(nextInput.size % 10)
@@ -178,20 +212,23 @@ private class PatternRecallController(
 
         if (wrongEarly || nextInput.size == sequence.size) {
             val correct = if (isSequence) nextInput == sequence else nextInput.toSet() == state.patternSet
-            val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - inputStartMs, baselineLatencyMs)
+            val rawRt = (System.currentTimeMillis() - inputStartMs - pausedAccumMs).coerceAtLeast(100L)
+            val rt = sensory.calibrator.normalizeReactionTime(rawRt, baselineLatencyMs)
             if (correct) {
                 sensory.onHit()
                 if (sequence.size > maxPatternSpan) maxPatternSpan = sequence.size
             } else {
                 sensory.onError()
             }
+            val preTier = staircase.currentTier
             staircase.recordTrial(correct, weight = 1.3f)
-            trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
+            trials.add(TrialEvent(isCorrect = correct, reactionTimeMs = rt, difficultyTier = preTier))
             uiState.value = uiState.value.copy(phase = PatternPhase.FEEDBACK, userInput = nextInput, lastCorrect = correct)
             updateHud(if (correct) "Exact pattern!" else "Mismatch — try rehearsing the shape")
             job?.cancel()
             job = scope.launch {
                 delay(850L)
+                if (isPaused || finished) return@launch
                 nextRound()
             }
         }
@@ -202,18 +239,21 @@ private class PatternRecallController(
             progressLabel = "Round $currentRound / $totalRounds",
             progressFraction = (currentRound - 1).coerceAtLeast(0).toFloat() / totalRounds.toFloat(),
             currentTier = staircase.currentTier,
-            accuracyPercent = (staircase.overallAccuracy * 100f).roundToInt(),
+            currentSkillLevel = staircase.skillLevel,
+            accuracyPercent = staircase.displayAccuracyPercent,
             statusHint = hint,
         )
     }
 
     private fun finishSession() {
+        finished = true
         _summary.value = GameSummary(
             gameId = GameId.PATTERN_RECALL,
             modeLabel = if (isSequence) "Corsi Sequence" else "Visual Pattern",
             accuracy = staircase.overallAccuracy,
             medianRtMs = TelemetryCalculator.medianReactionTimeMs(trials),
             endTier = staircase.currentTier,
+            endSkillLevel = staircase.skillLevel,
             trials = trials.toList(),
             customMetricLabel = "Max Visual Span",
             customMetricValue = if (maxPatternSpan > 0) "$maxPatternSpan tiles" else "—",
@@ -233,8 +273,12 @@ class PatternRecallPlugin @Inject constructor() : BrainGamePlugin {
         GameModeOption("spatial_block", "Visual Pattern", "Reproduce the simultaneous glowing tile layout."),
     )
 
+    override val defaultWarmupTrials: Int get() = 1
+
     override fun describeParameters(skillLevel: Float, modeId: String): List<ParameterStat> {
-        val span = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(2.2f, 3.8f, 5.4f, 7.0f, 8.6f, 10.2f, 12.0f), intArrayOf(3, 4, 5, 6, 7, 8, 9, 10))
+        val dim = if (skillLevel >= 8.0f) 5 else 4
+        val rawSpan = DifficultyCurves.bandedInt(skillLevel, floatArrayOf(2.2f, 3.8f, 5.4f, 7.0f, 8.6f, 10.2f, 12.0f), intArrayOf(3, 4, 5, 6, 7, 8, 9, 10))
+        val span = if (modeId == "spatial_block") rawSpan.coerceAtMost((dim * dim) / 2) else rawSpan
         val holdMs = DifficultyCurves.lerpLong(skillLevel, 700L, 1500L)
         val cueMs = if (modeId == "spatial_block") {
             DifficultyCurves.asymptoticDecayMs(skillLevel, 1750L, 680L, 5.5f)
@@ -242,9 +286,10 @@ class PatternRecallPlugin @Inject constructor() : BrainGamePlugin {
             DifficultyCurves.asymptoticDecayMs(skillLevel, 560L, 210L, 5.5f)
         }
         return listOf(
+            ParameterStat("Grid", "${dim}×$dim"),
             ParameterStat("Span", "$span tiles"),
             ParameterStat("Cue time", "$cueMs ms"),
-            ParameterStat("Hold delay", "${"%.1f".format(holdMs / 1000f)}s"),
+            ParameterStat("Hold delay", "${String.format(Locale.US, "%.1f", holdMs / 1000f)}s"),
         )
     }
 
@@ -300,15 +345,17 @@ class PatternRecallPlugin @Inject constructor() : BrainGamePlugin {
                         .padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    for (row in 0..3) {
+                    for (row in 0 until state.gridDim) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(1f),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(if (state.gridDim >= 5) 7.dp else 10.dp),
                         ) {
-                            for (col in 0..3) {
-                                val idx = row * 4 + col
+                            for (col in 0 until state.gridDim) {
+                                val idx = row * state.gridDim + col
+                                val tapPos = state.userInput.indexOf(idx)
+                                val isWrongOrder = state.isSequenceMode && tapPos >= 0 && state.sequence.getOrNull(tapPos) != idx
                                 val isLit = when (state.phase) {
                                     PatternPhase.SHOWING -> if (state.isSequenceMode) state.activeLitCell == idx else idx in state.patternSet
                                     PatternPhase.DELAY -> false
@@ -316,15 +363,17 @@ class PatternRecallPlugin @Inject constructor() : BrainGamePlugin {
                                     PatternPhase.FEEDBACK -> idx in state.patternSet || idx in state.userInput
                                 }
                                 val cellShape = RoundedCornerShape(14.dp)
+                                val isHit = state.phase == PatternPhase.FEEDBACK && idx in state.patternSet && idx in state.userInput && !isWrongOrder
+                                val isWrongTap = state.phase == PatternPhase.FEEDBACK && idx in state.userInput && (idx !in state.patternSet || isWrongOrder)
                                 val bgBrush = when {
-                                    state.phase == PatternPhase.FEEDBACK && idx in state.patternSet && idx in state.userInput -> Brush.verticalGradient(
+                                    isHit -> Brush.verticalGradient(
                                         listOf(lerp(MindyColors.LogicEmerald, Color.White, 0.25f), MindyColors.LogicEmerald),
+                                    )
+                                    isWrongTap -> Brush.verticalGradient(
+                                        listOf(lerp(MindyColors.SignalCoral, Color.White, 0.2f), MindyColors.SignalCoral),
                                     )
                                     state.phase == PatternPhase.FEEDBACK && idx in state.patternSet -> Brush.verticalGradient(
                                         listOf(MindyColors.HyperAmber.copy(alpha = 0.85f), MindyColors.HyperOrange.copy(alpha = 0.7f)),
-                                    )
-                                    state.phase == PatternPhase.FEEDBACK && idx in state.userInput -> Brush.verticalGradient(
-                                        listOf(lerp(MindyColors.SignalCoral, Color.White, 0.2f), MindyColors.SignalCoral),
                                     )
                                     isLit -> Brush.verticalGradient(
                                         colorStops = arrayOf(
@@ -338,8 +387,8 @@ class PatternRecallPlugin @Inject constructor() : BrainGamePlugin {
                                     )
                                 }
                                 val glowColor = when {
-                                    state.phase == PatternPhase.FEEDBACK && idx in state.patternSet && idx in state.userInput -> MindyColors.LogicEmerald
-                                    state.phase == PatternPhase.FEEDBACK && idx in state.userInput && idx !in state.patternSet -> MindyColors.SignalCoral
+                                    isHit -> MindyColors.LogicEmerald
+                                    isWrongTap -> MindyColors.SignalCoral
                                     else -> MindyColors.HyperAmber
                                 }
                                 Box(

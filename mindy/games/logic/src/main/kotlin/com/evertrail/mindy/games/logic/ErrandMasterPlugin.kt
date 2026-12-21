@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,8 +47,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.util.Locale
 import javax.inject.Inject
 import kotlin.math.roundToInt
+import kotlin.random.Random
 
 private data class ErrandStop(
     val id: String,
@@ -118,28 +122,84 @@ private class ErrandMasterController(
             ErrandStop("drop", "Drop Box", "No restriction"),
         ),
     )
+    private val placeCatalog = listOf(
+        "atm" to "ATM",
+        "market" to "Market",
+        "bakery" to "Bakery",
+        "locker" to "Parcel Locker",
+        "bank" to "Bank",
+        "pharmacy" to "Pharmacy",
+        "clinic" to "Clinic",
+        "post" to "Post Office",
+        "fuel" to "Fuel Station",
+        "keys" to "Hardware",
+        "office" to "Print Shop",
+        "courier" to "Courier",
+        "vet" to "Vet Desk",
+        "grocery" to "Grocery",
+        "cafe" to "Roastery",
+        "id" to "Badge Desk",
+        "lab" to "Lab Pickup",
+        "dry" to "Dry Cleaner",
+        "drop" to "Drop Box",
+        "library" to "Library",
+    )
+
+    private fun generateProceduralScenario(stopCount: Int): List<ErrandStop> {
+        val chosen = placeCatalog.shuffled().take(stopCount)
+        val count = chosen.size
+        // Build guaranteed-solvable constraints using the canonical index order 0..count-1
+        val prereqs = arrayOfNulls<Int>(count)
+        val deadlines = IntArray(count) { count }
+        val maxPrereqs = (count - 1).coerceAtMost(3)
+        val prereqTargets = (1 until count).shuffled().take(maxPrereqs)
+        for (i in prereqTargets) {
+            prereqs[i] = Random.nextInt(0, i)
+        }
+        val maxDeadlines = (count - 2).coerceIn(1, 3)
+        val deadlineTargets = (0 until count - 1).shuffled().take(maxDeadlines)
+        for (i in deadlineTargets) {
+            val tightStep = i + 1
+            val slack = if (Random.nextFloat() < 0.55f) 0 else 1
+            deadlines[i] = (tightStep + slack).coerceAtMost(count - 1)
+        }
+        return chosen.mapIndexed { i, (id, title) ->
+            val reqIdx = prereqs[i]
+            val reqId = reqIdx?.let { chosen[it].first }
+            val reqTitle = reqIdx?.let { chosen[it].second }
+            val maxStep = deadlines[i]
+            val parts = mutableListOf<String>()
+            if (reqTitle != null) parts.add("Requires $reqTitle first")
+            if (maxStep < count) parts.add("Closes after Step $maxStep")
+            val ruleText = if (parts.isEmpty()) "No restriction" else parts.joinToString(" · ")
+            ErrandStop(id = id, title = title, ruleText = ruleText, requiresId = reqId, maxStep = maxStep)
+        }
+    }
+
     private val advancedScenarios = listOf(
         listOf(
             ErrandStop("id", "Badge Desk", "Closes after Step 1", maxStep = 1),
             ErrandStop("atm", "ATM", "Closes after Step 2", maxStep = 2),
-            ErrandStop("lab", "Lab Pickup", "Requires Badge Desk first", requiresId = "id", maxStep = 3),
-            ErrandStop("market", "Market", "Requires ATM first", requiresId = "atm", maxStep = 4),
-            ErrandStop("locker", "Parcel Locker", "Requires Market first", requiresId = "market"),
+            ErrandStop("lab", "Lab Pickup", "Requires Badge Desk first · Closes after Step 3", requiresId = "id", maxStep = 3),
+            ErrandStop("market", "Market", "Requires ATM first · Closes after Step 4", requiresId = "atm", maxStep = 4),
+            ErrandStop("locker", "Parcel Locker", "Requires Market first", requiresId = "market", maxStep = 5),
         ),
         listOf(
             ErrandStop("clinic", "Clinic", "Closes after Step 2", maxStep = 2),
             ErrandStop("bank", "Bank", "Closes after Step 1", maxStep = 1),
-            ErrandStop("pharmacy", "Pharmacy", "Requires Clinic first", requiresId = "clinic", maxStep = 4),
-            ErrandStop("post", "Post Office", "Requires Bank first", requiresId = "bank", maxStep = 3),
-            ErrandStop("courier", "Courier", "Requires Pharmacy first", requiresId = "pharmacy"),
+            ErrandStop("pharmacy", "Pharmacy", "Requires Clinic first · Closes after Step 4", requiresId = "clinic", maxStep = 4),
+            ErrandStop("post", "Post Office", "Requires Bank first · Closes after Step 3", requiresId = "bank", maxStep = 3),
+            ErrandStop("courier", "Courier", "Requires Pharmacy first", requiresId = "pharmacy", maxStep = 5),
         ),
     )
     private var activeScenarios: List<List<ErrandStop>> = scenarios
     private var idx = 0
     private var startMs = 0L
+    private var paused = false
+    private var finished = false
     private val trials = mutableListOf<TrialEvent>()
 
-    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier))
+    private val _hudState = MutableStateFlow(GameHudState(currentTier = staircase.currentTier, currentSkillLevel = staircase.skillLevel))
     override val hudState: StateFlow<GameHudState> = _hudState.asStateFlow()
 
     private val _summary = MutableStateFlow<GameSummary?>(null)
@@ -149,19 +209,29 @@ private class ErrandMasterController(
 
     override fun start() {
         idx = 0
+        paused = false
+        finished = false
         trials.clear()
         val skill = staircase.skillLevel
         activeScenarios = when {
-            skill < 2.4f -> starterScenarios + scenarios.take(2)
-            skill < 6.0f -> scenarios.shuffled()
-            else -> (advancedScenarios + scenarios.shuffled().take(3)).shuffled()
+            skill < 2.4f -> (starterScenarios.shuffled() + scenarios.shuffled().take(2) + listOf(generateProceduralScenario(3))).shuffled()
+            skill < 6.0f -> (scenarios.shuffled().take(3) + List(3) { generateProceduralScenario(4) }).shuffled()
+            skill < 9.5f -> (advancedScenarios.shuffled() + List(4) { generateProceduralScenario(5) }).shuffled()
+            else -> List(6) { generateProceduralScenario(6) }
         }
         loadScenario()
     }
 
-    override fun pause() {}
-    override fun resume() { startMs = System.currentTimeMillis() }
-    override fun stop() { scope.cancel() }
+    override fun pause() { paused = true }
+    override fun resume() {
+        if (finished) return
+        paused = false
+        startMs = System.currentTimeMillis()
+    }
+    override fun stop() {
+        finished = true
+        scope.cancel()
+    }
 
     private fun loadScenario() {
         if (idx >= activeScenarios.size) {
@@ -179,6 +249,7 @@ private class ErrandMasterController(
     }
 
     fun selectStop(stop: ErrandStop) {
+        if (paused || finished) return
         val state = uiState.value
         if (state.locked || stop.id in state.queue) return
         val nextStep = state.queue.size + 1
@@ -204,16 +275,19 @@ private class ErrandMasterController(
             val ok = violated == null
             val rt = sensory.calibrator.normalizeReactionTime(System.currentTimeMillis() - startMs, baselineLatencyMs)
             if (ok) sensory.onHit() else sensory.onError()
+            val tierBefore = staircase.currentTier
             val targetRt = DifficultyCurves.asymptoticDecayMs(staircase.effectiveSkillLevel, startMs = 13000L, floorMs = 4200L, halfLifeLevels = 5.5f)
-            staircase.recordTrial(ok, reactionTimeMs = rt, targetRtMs = targetRt, weight = 1.4f)
-            trials.add(TrialEvent(isCorrect = ok, reactionTimeMs = rt, difficultyTier = staircase.currentTier))
+            staircase.recordTrial(ok, reactionTimeMs = rt, targetRtMs = targetRt, weight = 1.6f)
+            trials.add(TrialEvent(isCorrect = ok, reactionTimeMs = rt, difficultyTier = tierBefore))
             uiState.value = state.copy(
                 queue = nextQueue,
                 locked = true,
                 statusNote = if (ok) "All constraints satisfied!" else violated ?: "Constraint conflict",
             )
+            updateHud(if (ok) "Valid schedule!" else "Constraint conflict")
             scope.launch {
                 delay(1150L)
+                if (finished) return@launch
                 idx++
                 loadScenario()
             }
@@ -223,28 +297,31 @@ private class ErrandMasterController(
     }
 
     fun resetQueue() {
-        if (uiState.value.locked) return
+        if (paused || finished || uiState.value.locked) return
         sensory.haptics.rhythmPulse()
         uiState.value = uiState.value.copy(queue = emptyList(), statusNote = "Queue cleared — pick Step 1")
     }
 
     private fun updateHud(hint: String) {
         _hudState.value = GameHudState(
-            progressLabel = "Plan ${idx + 1} / ${activeScenarios.size}",
+            progressLabel = "Plan ${(idx + 1).coerceAtMost(activeScenarios.size)} / ${activeScenarios.size}",
             progressFraction = idx.toFloat() / activeScenarios.size.toFloat().coerceAtLeast(1f),
             currentTier = staircase.currentTier,
-            accuracyPercent = (staircase.overallAccuracy * 100f).roundToInt(),
+            currentSkillLevel = staircase.skillLevel,
+            accuracyPercent = staircase.displayAccuracyPercent,
             statusHint = hint,
         )
     }
 
     private fun finishSession() {
+        finished = true
         _summary.value = GameSummary(
             gameId = GameId.ERRAND_MASTER,
-            modeLabel = "Constraint Scheduling",
+            modeLabel = "Multiple Errands",
             accuracy = staircase.overallAccuracy,
             medianRtMs = TelemetryCalculator.medianReactionTimeMs(trials),
             endTier = staircase.currentTier,
+            endSkillLevel = staircase.skillLevel,
             trials = trials.toList(),
             customMetricLabel = "Valid Schedules",
             customMetricValue = "${trials.count { it.isCorrect }} / ${activeScenarios.size}",
@@ -257,8 +334,9 @@ class ErrandMasterPlugin @Inject constructor() : BrainGamePlugin {
     override val title = "Errand Master"
     override val category = CognitiveCategory.LOGIC
     override val accentColor = MindyColors.LogicEmerald
+    override val defaultWarmupTrials: Int = 1
     override val instructionSummary =
-        "Queue all 4 errands in exact valid order respecting both closing deadlines and prerequisites (Multiple Errands Test)."
+        "Queue all errands in exact valid order respecting both closing deadlines and prerequisites (Multiple Errands Test)."
     override val modes = listOf(
         GameModeOption("met", "Multiple Errands", "Executive constraint-satisfaction scheduling."),
     )
@@ -267,12 +345,13 @@ class ErrandMasterPlugin @Inject constructor() : BrainGamePlugin {
         val stops = when {
             skillLevel < 2.4f -> "3–4 stops"
             skillLevel < 6.0f -> "4 stops"
-            else -> "4–5 stops"
+            skillLevel < 9.5f -> "5 stops"
+            else -> "6 stops"
         }
         val paceSec = DifficultyCurves.asymptoticDecayMs(skillLevel, 13000L, 4200L, 5.5f) / 1000f
         return listOf(
             ParameterStat("Errands", stops),
-            ParameterStat("Target pace", "${"%.1f".format(paceSec)}s"),
+            ParameterStat("Target pace", String.format(Locale.US, "%.1fs", paceSec)),
         )
     }
 
@@ -309,7 +388,12 @@ class ErrandMasterPlugin @Inject constructor() : BrainGamePlugin {
                 .padding(horizontal = 20.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 state.stops.forEach { stop ->
                     val orderIdx = state.queue.indexOf(stop.id)
                     val scheduled = orderIdx >= 0
@@ -317,7 +401,7 @@ class ErrandMasterPlugin @Inject constructor() : BrainGamePlugin {
                         accentColor = if (scheduled) MindyColors.LogicEmerald else MindyColors.MetallicSilver,
                         onClick = { if (!scheduled) ctrl.selectStop(stop) },
                         modifier = Modifier.fillMaxWidth(),
-                        height = 80.dp,
+                        height = if (state.stops.size >= 5) 70.dp else 80.dp,
                         active = scheduled,
                         enabled = !state.locked,
                         cornerRadius = 16.dp,
@@ -334,7 +418,7 @@ class ErrandMasterPlugin @Inject constructor() : BrainGamePlugin {
                                 Text(
                                     stop.ruleText,
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = if (stop.maxStep < 4) MindyColors.HyperAmber else MindyColors.TextSecondary,
+                                    color = if (stop.maxStep < state.stops.size) MindyColors.HyperAmber else MindyColors.TextSecondary,
                                 )
                             }
                             if (scheduled) {
@@ -344,6 +428,7 @@ class ErrandMasterPlugin @Inject constructor() : BrainGamePlugin {
                     }
                 }
             }
+            Spacer(Modifier.height(10.dp))
 
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
