@@ -1,5 +1,5 @@
 # BraynQ — Speed Games (5 Games)
-
+ 
 Games in the **Speed** category train visual processing velocity, perceptual discrimination, rapid visual search, and sensorimotor response time.
 
 ---
