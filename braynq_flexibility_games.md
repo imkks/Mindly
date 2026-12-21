@@ -1,4 +1,4 @@
-# BraynQ — Flexibility Games (9 Games)
+# BraynQ — Flexibility Games (9 Games) 
 
 Games in the **Flexibility** category train cognitive set-shifting, rapid rule reconfiguration, dual-task alternation, semantic adaptability, and perspective rotation.
 
